@@ -1,0 +1,13 @@
+.gocache/
+.neoassist-agent-home*/
+.neoassist-home*/
+.neoassist-runtime*/
+.plugin-smoke/
+bin/
+dist/
+*.exe
+*.test
+*.out
+backup-smoke*.json
+history-smoke.txt
+neoassist-completion.ps1
