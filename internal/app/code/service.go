@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -57,6 +58,16 @@ type FileSuggestion struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
 	Risk   string `json:"risk"`
+}
+
+type DiffResult struct {
+	Root      string   `json:"root"`
+	Path      string   `json:"path"`
+	Cached    bool     `json:"cached"`
+	Unified   int      `json:"unified"`
+	Files     []string `json:"files"`
+	Text      string   `json:"text"`
+	Truncated bool     `json:"truncated"`
 }
 
 type DraftPlan struct {
@@ -352,6 +363,59 @@ func (s *Service) Draft(ctx context.Context, goal string, useAI bool) (DraftPlan
 	return plan, nil
 }
 
+func (s *Service) Diff(ctx context.Context, relative string, cached bool, unified int) (DiffResult, error) {
+	root, err := s.resolveRoot()
+	if err != nil {
+		return DiffResult{}, err
+	}
+	if unified <= 0 {
+		unified = 3
+	}
+
+	args := []string{"-C", root, "diff", fmt.Sprintf("--unified=%d", unified)}
+	if cached {
+		args = append(args, "--cached")
+	}
+	if strings.TrimSpace(relative) != "" {
+		path, err := s.resolvePath(root, relative)
+		if err != nil {
+			return DiffResult{}, err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return DiffResult{}, fmt.Errorf("resolve diff path: %w", err)
+		}
+		args = append(args, "--", filepath.ToSlash(rel))
+	}
+
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = root
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		if len(output) > 0 {
+			return DiffResult{}, fmt.Errorf("git diff: %w: %s", err, strings.TrimSpace(string(output)))
+		}
+		return DiffResult{}, fmt.Errorf("git diff: %w", err)
+	}
+
+	text := string(output)
+	files := parseDiffFiles(text)
+	truncated := false
+	if len(text) > 120000 {
+		text = text[:120000]
+		truncated = true
+	}
+	return DiffResult{
+		Root:      root,
+		Path:      filepath.ToSlash(strings.TrimSpace(relative)),
+		Cached:    cached,
+		Unified:   unified,
+		Files:     files,
+		Text:      text,
+		Truncated: truncated,
+	}, nil
+}
+
 func localDraft(goal string, mapData RepoMap, matches []SearchMatch) DraftPlan {
 	files := pickCandidateFiles(goal, mapData.Files, matches)
 	commands := suggestedCommands(goal)
@@ -464,6 +528,32 @@ func mergeSuggestions(base, extra []FileSuggestion) []FileSuggestion {
 		merged = merged[:5]
 	}
 	return merged
+}
+
+func parseDiffFiles(text string) []string {
+	lines := strings.Split(text, "\n")
+	files := make([]string, 0, 8)
+	seen := make(map[string]struct{})
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "diff --git ") {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 4 {
+			continue
+		}
+		path := strings.TrimPrefix(parts[2], "a/")
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		files = append(files, path)
+	}
+	return files
 }
 
 func suggestedCommands(goal string) []string {

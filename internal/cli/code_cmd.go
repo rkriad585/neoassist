@@ -160,7 +160,53 @@ show excerpts, and draft a focused change plan for a coding task.
 	planCmd.Flags().StringVar(&planRoot, "root", "", "Workspace root to inspect")
 	planCmd.Flags().BoolVar(&planAI, "ai", false, "Ask the configured AI provider for a structured code plan")
 
-	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd)
+	var (
+		diffRoot    string
+		diffCached  bool
+		diffUnified int
+	)
+	diffCmd := &cobra.Command{
+		Use:   "diff [path]",
+		Short: "Show a git diff for the current workspace",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			svc := codeServiceForRoot(app, diffRoot)
+			target := ""
+			if len(args) == 1 {
+				target = args[0]
+			}
+			diff, err := svc.Diff(context.Background(), target, diffCached, diffUnified)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("Workspace diff", app.Renderer.KeyValue([][2]string{
+				{"Root", diff.Root},
+				{"Path", firstNonEmpty(diff.Path, "all files")},
+				{"Cached", strconv.FormatBool(diff.Cached)},
+				{"Unified", strconv.Itoa(diff.Unified)},
+				{"Files", strconv.Itoa(len(diff.Files))},
+			})))
+			if len(diff.Files) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Changed files"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Bullets(diff.Files))
+			}
+			if diff.Text != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Patch"))
+				fmt.Fprintln(cmd.OutOrStdout(), diff.Text)
+			} else {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Muted("No diff output was produced."))
+			}
+			if diff.Truncated {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Warning("Diff output was truncated to keep terminal output readable."))
+			}
+			return nil
+		},
+	}
+	diffCmd.Flags().StringVar(&diffRoot, "root", "", "Workspace root to inspect")
+	diffCmd.Flags().BoolVar(&diffCached, "cached", false, "Show staged changes instead of unstaged changes")
+	diffCmd.Flags().IntVar(&diffUnified, "unified", 3, "Number of context lines in the patch")
+
+	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd, diffCmd)
 	return command
 }
 

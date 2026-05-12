@@ -40,6 +40,7 @@ MVP commands:
   neoassist session list
   neoassist tui
   neoassist code map
+  neoassist code diff
   neoassist ai ask "why is Docker refusing connections?"
   neoassist plugin list
   neoassist voice status

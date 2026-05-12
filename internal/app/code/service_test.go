@@ -3,6 +3,7 @@ package code
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -64,6 +65,31 @@ func TestServiceMapSearchShowAndDraft(t *testing.T) {
 	}
 }
 
+func TestServiceDiff(t *testing.T) {
+	root := t.TempDir()
+	mustRun(t, root, "git", "init")
+	mustRun(t, root, "git", "config", "user.email", "neoassist@example.com")
+	mustRun(t, root, "git", "config", "user.name", "NeoAssist")
+
+	mustWrite(t, filepath.Join(root, "main.go"), "package main\n\nfunc main() {}\n")
+	mustRun(t, root, "git", "add", "main.go")
+	mustRun(t, root, "git", "commit", "-m", "initial")
+
+	mustWrite(t, filepath.Join(root, "main.go"), "package main\n\nfunc main() {\n\tprintln(\"changed\")\n}\n")
+
+	service := NewService(root, nil)
+	diff, err := service.Diff(context.Background(), "", false, 2)
+	if err != nil {
+		t.Fatalf("diff: %v", err)
+	}
+	if len(diff.Files) != 1 || diff.Files[0] != "main.go" {
+		t.Fatalf("expected main.go in diff files, got %#v", diff.Files)
+	}
+	if diff.Text == "" || diff.Truncated {
+		t.Fatalf("unexpected diff output %#v", diff)
+	}
+}
+
 func mustWrite(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -81,4 +107,13 @@ func containsPath(files []FileStat, target string) bool {
 		}
 	}
 	return false
+}
+
+func mustRun(t *testing.T, dir string, name string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s %v: %v\n%s", name, args, err, string(output))
+	}
 }

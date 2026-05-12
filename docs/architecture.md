@@ -220,4 +220,5 @@ The MVP keeps profiles lightweight in the config shape so Phase 2 can add profil
 - implemented: plugins are directory-based, manifest-driven executables discovered from the NeoAssist home directory
 - implemented: voice input is an optional local-command integration so users can bring Whisper or another speech engine
 - implemented: workspace code tools provide repo mapping, search, excerpts, and draft code plans for agentic coding workflows
-- next: expand provider-aware multimodal workflows, release packaging, optional plugin signing, and deeper TUI diff review
+- implemented: workspace diff review surfaces real Git changes for CLI and TUI inspection before applying or approving edits
+- next: expand provider-aware multimodal workflows, release packaging, optional plugin signing, and richer patch-apply workflows

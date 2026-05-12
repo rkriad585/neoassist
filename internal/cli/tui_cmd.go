@@ -133,6 +133,10 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 				continue
 			}
 			activeSession = sessionID
+		case "diff":
+			if err := renderWorkspaceDiff(app, cmd, rest); err != nil {
+				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
+			}
 		case "fix":
 			id, err := parseTUIID(rest, "run")
 			if err != nil {
@@ -175,6 +179,7 @@ func renderTUIHelp(app *bootstrap.App, cmd *cobra.Command, activeSession int64) 
 		"resume <id>: mark a session active and append a resume event",
 		"search <query>: search session titles, objectives, and event payloads",
 		"exec <command>: run a direct command inside the active session",
+		"diff [path]: show a git diff for the workspace or a file",
 		"fix <run-id>: build repair steps from a failed run",
 		"rerun <run-id>: replay a recorded command",
 		"fork <id>: create a new session from an existing objective",
@@ -343,4 +348,29 @@ func formatActiveSession(id int64) string {
 		return "none"
 	}
 	return fmt.Sprintf("%d", id)
+}
+
+func renderWorkspaceDiff(app *bootstrap.App, cmd *cobra.Command, raw string) error {
+	target := strings.TrimSpace(raw)
+	diff, err := app.CodeService.Diff(context.Background(), target, false, 3)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("Workspace diff", app.Renderer.KeyValue([][2]string{
+		{"Root", diff.Root},
+		{"Path", firstNonEmpty(diff.Path, "all files")},
+		{"Files", fmt.Sprintf("%d", len(diff.Files))},
+	})))
+	if len(diff.Files) > 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Changed files"))
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Bullets(diff.Files))
+	}
+	if diff.Text != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Patch"))
+		fmt.Fprintln(cmd.OutOrStdout(), diff.Text)
+	}
+	if diff.Truncated {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Warning("Diff output was truncated."))
+	}
+	return nil
 }

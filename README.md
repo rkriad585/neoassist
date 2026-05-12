@@ -187,9 +187,10 @@ neoassist code map
 neoassist code search startup
 neoassist code show internal/app/code/service.go --start-line 1 --lines 20
 neoassist code plan "fix workspace code navigation" --ai
+neoassist code diff
 ```
 
-Use `code map` to inspect the repository shape, `code search` to find text matches, `code show` to open file excerpts with line numbers, and `code plan` to generate a workspace-aware change plan.
+Use `code map` to inspect the repository shape, `code search` to find text matches, `code show` to open file excerpts with line numbers, `code diff` to review Git changes, and `code plan` to generate a workspace-aware change plan.
 
 ### Alias manager
 
