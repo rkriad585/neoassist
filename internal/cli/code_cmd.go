@@ -1,0 +1,195 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	codeapp "neoassist/internal/app/code"
+	"neoassist/internal/bootstrap"
+)
+
+func newCodeCmd(app *bootstrap.App) *cobra.Command {
+	command := &cobra.Command{
+		Use:   "code",
+		Short: "Inspect a workspace and generate code-focused change plans",
+		Long: stringsTrim(`
+NeoAssist code mode is workspace-aware. It can map the repository, search files,
+show excerpts, and draft a focused change plan for a coding task.
+`),
+	}
+
+	var root string
+
+	mapCmd := &cobra.Command{
+		Use:   "map",
+		Short: "Summarize the workspace structure",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			svc := codeServiceForRoot(app, root)
+			repoMap, err := svc.Map(context.Background(), 80)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("Workspace map", app.Renderer.KeyValue([][2]string{
+				{"Root", repoMap.Root},
+				{"Files", strconv.Itoa(repoMap.TotalFiles)},
+				{"Bytes", humanBytes(repoMap.TotalBytes)},
+			})))
+			if len(repoMap.ByExtension) > 0 {
+				rows := make([][]string, 0, minInt(len(repoMap.ByExtension), 8))
+				for _, item := range repoMap.ByExtension {
+					rows = append(rows, []string{item.Extension, strconv.Itoa(item.Count), humanBytes(item.Bytes)})
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Extensions"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Ext", "Files", "Bytes"}, rows))
+			}
+			if len(repoMap.Files) > 0 {
+				rows := make([][]string, 0, len(repoMap.Files))
+				for _, file := range repoMap.Files {
+					rows = append(rows, []string{file.Path, file.Extension, humanBytes(file.Size)})
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Largest tracked files"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Path", "Ext", "Size"}, rows))
+			}
+			return nil
+		},
+	}
+	mapCmd.Flags().StringVar(&root, "root", "", "Workspace root to inspect")
+
+	var searchLimit int
+	searchCmd := &cobra.Command{
+		Use:   "search <query>",
+		Short: "Search workspace files for matching text",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			svc := codeServiceForRoot(app, root)
+			matches, err := svc.Search(context.Background(), stringsTrimArgs(args), searchLimit)
+			if err != nil {
+				return err
+			}
+			if len(matches) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Warning("No file matches found."))
+				return nil
+			}
+			rows := make([][]string, 0, len(matches))
+			for _, match := range matches {
+				rows = append(rows, []string{match.Path, strconv.Itoa(match.Line), match.Snippet})
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Search matches"))
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Path", "Line", "Snippet"}, rows))
+			return nil
+		},
+	}
+	searchCmd.Flags().StringVar(&root, "root", "", "Workspace root to inspect")
+	searchCmd.Flags().IntVar(&searchLimit, "limit", 20, "Maximum matches to show")
+
+	var showRoot string
+	var startLine int
+	var lineCount int
+	showCmd := &cobra.Command{
+		Use:   "show <path>",
+		Short: "Show a file excerpt with line numbers",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			svc := codeServiceForRoot(app, showRoot)
+			excerpt, err := svc.Show(context.Background(), args[0], startLine, lineCount)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("File excerpt", app.Renderer.KeyValue([][2]string{
+				{"Path", excerpt.Path},
+				{"Lines", fmt.Sprintf("%d-%d of %d", excerpt.StartLine, excerpt.EndLine, excerpt.TotalLines)},
+			})))
+			for _, line := range excerpt.Lines {
+				fmt.Fprintf(cmd.OutOrStdout(), "%6d  %s\n", line.Number, line.Text)
+			}
+			return nil
+		},
+	}
+	showCmd.Flags().StringVar(&showRoot, "root", "", "Workspace root to inspect")
+	showCmd.Flags().IntVar(&startLine, "start-line", 1, "First line to show")
+	showCmd.Flags().IntVar(&lineCount, "lines", 40, "Number of lines to show")
+
+	var planRoot string
+	var planAI bool
+	planCmd := &cobra.Command{
+		Use:   "plan <goal>",
+		Short: "Draft a code-focused change plan for the current workspace",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			svc := codeServiceForRoot(app, planRoot)
+			plan, err := svc.Draft(context.Background(), stringsTrimArgs(args), planAI)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("Code plan", app.Renderer.KeyValue([][2]string{
+				{"Goal", plan.Goal},
+				{"Summary", plan.Summary},
+				{"AI", strconv.FormatBool(plan.UsedAI)},
+			})))
+			if len(plan.Files) > 0 {
+				rows := make([][]string, 0, len(plan.Files))
+				for _, file := range plan.Files {
+					rows = append(rows, []string{file.Path, file.Risk, file.Reason})
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Likely files"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Path", "Risk", "Reason"}, rows))
+			}
+			if len(plan.Commands) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Suggested commands"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Bullets(plan.Commands))
+			}
+			if len(plan.Risks) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Risks"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Bullets(plan.Risks))
+			}
+			if len(plan.Matches) > 0 {
+				rows := make([][]string, 0, len(plan.Matches))
+				for _, match := range plan.Matches {
+					rows = append(rows, []string{match.Path, strconv.Itoa(match.Line), match.Snippet})
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Content matches"))
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Path", "Line", "Snippet"}, rows))
+			}
+			return nil
+		},
+	}
+	planCmd.Flags().StringVar(&planRoot, "root", "", "Workspace root to inspect")
+	planCmd.Flags().BoolVar(&planAI, "ai", false, "Ask the configured AI provider for a structured code plan")
+
+	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd)
+	return command
+}
+
+func codeServiceForRoot(app *bootstrap.App, root string) *codeapp.Service {
+	if strings.TrimSpace(root) != "" {
+		return codeapp.NewService(root, app.AIService)
+	}
+	if app.CodeService != nil {
+		return app.CodeService
+	}
+	return codeapp.NewService("", app.AIService)
+}
+
+func humanBytes(value int64) string {
+	switch {
+	case value >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(value)/float64(1<<30))
+	case value >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(value)/float64(1<<20))
+	case value >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(value)/float64(1<<10))
+	default:
+		return fmt.Sprintf("%d B", value)
+	}
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

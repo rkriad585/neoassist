@@ -39,6 +39,7 @@ MVP commands:
   neoassist agent plan "check docker daemon"
   neoassist session list
   neoassist tui
+  neoassist code map
   neoassist ai ask "why is Docker refusing connections?"
   neoassist plugin list
   neoassist voice status
@@ -91,6 +92,7 @@ MVP commands:
 		newProfileCmd(app),
 		newThemeCmd(app),
 		newSearchCmd(app),
+		newCodeCmd(app),
 		newDoctorCmd(app),
 		newAICmd(app),
 		newPluginCmd(app),

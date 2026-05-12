@@ -20,6 +20,7 @@ Phase 1, Phase 2, and the requested Phase 3 foundations are implemented in this 
 - shell completion generation for Bash, Zsh, and PowerShell
 - command suggestions across aliases, snippets, and recent successful history
 - unified cross-source search across aliases, snippets, history, and help topics
+- workspace code tools for repo mapping, file search, file excerpts, and draft code plans
 - local `doctor` diagnostics for shell, config, database, AI, plugins, and voice setup
 - shell integration script generation, installation, and shell-history import
 - config profile management with profile-specific shell and AI settings
@@ -178,6 +179,17 @@ neoassist tui --session 1
 ```
 
 Inside the console, use commands such as `list`, `open <id>`, `search <query>`, `exec <command>`, `fix <run-id>`, `rerun <run-id>`, `fork <id>`, `export <id> <path>`, and `quit`.
+
+### Workspace code tools
+
+```bash
+neoassist code map
+neoassist code search startup
+neoassist code show internal/app/code/service.go --start-line 1 --lines 20
+neoassist code plan "fix workspace code navigation" --ai
+```
+
+Use `code map` to inspect the repository shape, `code search` to find text matches, `code show` to open file excerpts with line numbers, and `code plan` to generate a workspace-aware change plan.
 
 ### Alias manager
 

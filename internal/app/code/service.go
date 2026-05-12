@@ -1,0 +1,620 @@
+package code
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type FileStat struct {
+	Path       string    `json:"path"`
+	Extension  string    `json:"extension"`
+	Size       int64     `json:"size"`
+	ModifiedAt time.Time `json:"modified_at"`
+}
+
+type ExtensionStat struct {
+	Extension string `json:"extension"`
+	Count     int    `json:"count"`
+	Bytes     int64  `json:"bytes"`
+}
+
+type RepoMap struct {
+	Root        string          `json:"root"`
+	TotalFiles  int             `json:"total_files"`
+	TotalBytes  int64           `json:"total_bytes"`
+	ByExtension []ExtensionStat `json:"by_extension"`
+	Files       []FileStat      `json:"files"`
+}
+
+type SearchMatch struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Snippet string `json:"snippet"`
+}
+
+type FileLine struct {
+	Number int    `json:"number"`
+	Text   string `json:"text"`
+}
+
+type FileExcerpt struct {
+	Path       string     `json:"path"`
+	StartLine  int        `json:"start_line"`
+	EndLine    int        `json:"end_line"`
+	TotalLines int        `json:"total_lines"`
+	Lines      []FileLine `json:"lines"`
+}
+
+type FileSuggestion struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+	Risk   string `json:"risk"`
+}
+
+type DraftPlan struct {
+	Goal     string           `json:"goal"`
+	Summary  string           `json:"summary"`
+	Files    []FileSuggestion `json:"files"`
+	Commands []string         `json:"commands"`
+	Risks    []string         `json:"risks"`
+	Matches  []SearchMatch    `json:"matches,omitempty"`
+	UsedAI   bool             `json:"used_ai"`
+}
+
+type AIPlanner interface {
+	PlanCodeChange(ctx context.Context, input PlanInput) (DraftPlan, error)
+}
+
+type PlanInput struct {
+	Goal          string
+	WorkspaceRoot string
+	RepoMap       RepoMap
+	Matches       []SearchMatch
+	Files         []FileStat
+}
+
+type Service struct {
+	root string
+	ai   AIPlanner
+}
+
+func NewService(root string, ai AIPlanner) *Service {
+	root = strings.TrimSpace(root)
+	if root == "" || root == "." {
+		root = ""
+	} else if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	return &Service{root: root, ai: ai}
+}
+
+func (s *Service) Root() string {
+	return s.root
+}
+
+func (s *Service) Map(ctx context.Context, limit int) (RepoMap, error) {
+	root, err := s.resolveRoot()
+	if err != nil {
+		return RepoMap{}, err
+	}
+	if limit <= 0 {
+		limit = 80
+	}
+
+	files := make([]FileStat, 0, limit)
+	byExtension := make(map[string]*ExtensionStat)
+	var totalBytes int64
+	var totalFiles int
+
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if shouldSkipPath(rel, d) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !isCodeFile(path) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		totalFiles++
+		totalBytes += info.Size()
+		stat := FileStat{
+			Path:       filepath.ToSlash(rel),
+			Extension:  strings.ToLower(filepath.Ext(path)),
+			Size:       info.Size(),
+			ModifiedAt: info.ModTime().UTC(),
+		}
+		if len(files) < limit {
+			files = append(files, stat)
+		}
+		if ext := stat.Extension; ext != "" {
+			item := byExtension[ext]
+			if item == nil {
+				item = &ExtensionStat{Extension: ext}
+				byExtension[ext] = item
+			}
+			item.Count++
+			item.Bytes += stat.Size
+		}
+		return nil
+	})
+	if err != nil {
+		return RepoMap{}, fmt.Errorf("scan workspace: %w", err)
+	}
+
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].Size == files[j].Size {
+			return files[i].Path < files[j].Path
+		}
+		return files[i].Size > files[j].Size
+	})
+	if len(files) > limit {
+		files = files[:limit]
+	}
+
+	extensions := make([]ExtensionStat, 0, len(byExtension))
+	for _, item := range byExtension {
+		extensions = append(extensions, *item)
+	}
+	sort.Slice(extensions, func(i, j int) bool {
+		if extensions[i].Count == extensions[j].Count {
+			return extensions[i].Extension < extensions[j].Extension
+		}
+		return extensions[i].Count > extensions[j].Count
+	})
+
+	return RepoMap{
+		Root:        root,
+		TotalFiles:  totalFiles,
+		TotalBytes:  totalBytes,
+		ByExtension: extensions,
+		Files:       files,
+	}, nil
+}
+
+func (s *Service) Show(ctx context.Context, relative string, startLine, maxLines int) (FileExcerpt, error) {
+	root, err := s.resolveRoot()
+	if err != nil {
+		return FileExcerpt{}, err
+	}
+	if startLine <= 0 {
+		startLine = 1
+	}
+	if maxLines <= 0 {
+		maxLines = 120
+	}
+	path, err := s.resolvePath(root, relative)
+	if err != nil {
+		return FileExcerpt{}, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return FileExcerpt{}, fmt.Errorf("open file: %w", err)
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	totalLines := 0
+	excerpt := FileExcerpt{
+		Path:      filepath.ToSlash(relative),
+		StartLine: startLine,
+		EndLine:   startLine - 1,
+		Lines:     make([]FileLine, 0, maxLines),
+	}
+	for scanner.Scan() {
+		totalLines++
+		if totalLines < startLine {
+			continue
+		}
+		if totalLines >= startLine+maxLines {
+			continue
+		}
+		excerpt.Lines = append(excerpt.Lines, FileLine{
+			Number: totalLines,
+			Text:   scanner.Text(),
+		})
+	}
+	if err := scanner.Err(); err != nil {
+		return FileExcerpt{}, fmt.Errorf("read file: %w", err)
+	}
+	if totalLines < startLine {
+		return FileExcerpt{}, fmt.Errorf("start line %d is beyond the end of file", startLine)
+	}
+	excerpt.TotalLines = totalLines
+	excerpt.EndLine = startLine + len(excerpt.Lines) - 1
+	return excerpt, nil
+}
+
+func (s *Service) Search(ctx context.Context, query string, limit int) ([]SearchMatch, error) {
+	root, err := s.resolveRoot()
+	if err != nil {
+		return nil, err
+	}
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("search query is required")
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+
+	needle := strings.ToLower(query)
+	matches := make([]SearchMatch, 0, limit)
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if shouldSkipPath(rel, d) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || !isCodeFile(path) {
+			return nil
+		}
+
+		file, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+
+		scanner := bufio.NewScanner(file)
+		lineNumber := 0
+		for scanner.Scan() {
+			lineNumber++
+			line := scanner.Text()
+			if strings.Contains(strings.ToLower(line), needle) {
+				matches = append(matches, SearchMatch{
+					Path:    filepath.ToSlash(rel),
+					Line:    lineNumber,
+					Snippet: trimLine(line),
+				})
+				if len(matches) >= limit {
+					_ = file.Close()
+					return fs.SkipAll
+				}
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			_ = file.Close()
+			return err
+		}
+		return file.Close()
+	})
+	if err != nil && !errors.Is(err, fs.SkipAll) {
+		return nil, fmt.Errorf("search workspace: %w", err)
+	}
+	return matches, nil
+}
+
+func (s *Service) Draft(ctx context.Context, goal string, useAI bool) (DraftPlan, error) {
+	mapData, err := s.Map(ctx, 120)
+	if err != nil {
+		return DraftPlan{}, err
+	}
+	matches, err := s.Search(ctx, goal, 12)
+	if err != nil {
+		return DraftPlan{}, err
+	}
+
+	plan := localDraft(goal, mapData, matches)
+	if useAI && s.ai != nil {
+		aiPlan, err := s.ai.PlanCodeChange(ctx, PlanInput{
+			Goal:          goal,
+			WorkspaceRoot: mapData.Root,
+			RepoMap:       mapData,
+			Matches:       matches,
+			Files:         mapData.Files,
+		})
+		if err == nil {
+			if aiPlan.Summary != "" {
+				plan.Summary = aiPlan.Summary
+			}
+			if len(aiPlan.Files) > 0 {
+				plan.Files = mergeSuggestions(plan.Files, aiPlan.Files)
+			}
+			if len(aiPlan.Commands) > 0 {
+				plan.Commands = dedupeStrings(append(plan.Commands, aiPlan.Commands...))
+			}
+			if len(aiPlan.Risks) > 0 {
+				plan.Risks = dedupeStrings(append(plan.Risks, aiPlan.Risks...))
+			}
+			plan.UsedAI = true
+		}
+	}
+	return plan, nil
+}
+
+func localDraft(goal string, mapData RepoMap, matches []SearchMatch) DraftPlan {
+	files := pickCandidateFiles(goal, mapData.Files, matches)
+	commands := suggestedCommands(goal)
+	risks := []string{}
+	if len(files) == 0 {
+		risks = append(risks, "No direct file matches were found; inspect the repo map before editing.")
+	}
+	if len(matches) == 0 {
+		risks = append(risks, "No content matches were found; the goal may need broader search terms.")
+	}
+	summary := "Drafted a workspace-aware change plan from file names and content matches."
+	if len(files) > 0 {
+		summary = "Drafted a focused change plan around the most relevant files."
+	}
+	return DraftPlan{
+		Goal:     goal,
+		Summary:  summary,
+		Files:    files,
+		Commands: commands,
+		Risks:    risks,
+		Matches:  matches,
+	}
+}
+
+func pickCandidateFiles(goal string, files []FileStat, matches []SearchMatch) []FileSuggestion {
+	scores := make(map[string]int)
+	reasons := make(map[string][]string)
+	tokens := tokenize(goal)
+	for _, file := range files {
+		lower := strings.ToLower(file.Path)
+		score := 0
+		for _, token := range tokens {
+			if token == "" {
+				continue
+			}
+			if strings.Contains(lower, token) {
+				score += 4
+				reasons[file.Path] = append(reasons[file.Path], "file name matches "+token)
+			}
+		}
+		if file.Extension == ".go" {
+			score++
+		}
+		if score > 0 {
+			scores[file.Path] = score
+		}
+	}
+	for _, match := range matches {
+		scores[match.Path] += 6
+		reasons[match.Path] = append(reasons[match.Path], fmt.Sprintf("content match on line %d", match.Line))
+	}
+
+	type candidate struct {
+		path   string
+		score  int
+		reason []string
+	}
+	items := make([]candidate, 0, len(scores))
+	for path, score := range scores {
+		items = append(items, candidate{path: path, score: score, reason: reasons[path]})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].score == items[j].score {
+			return items[i].path < items[j].path
+		}
+		return items[i].score > items[j].score
+	})
+	if len(items) > 5 {
+		items = items[:5]
+	}
+
+	out := make([]FileSuggestion, 0, len(items))
+	for _, item := range items {
+		out = append(out, FileSuggestion{
+			Path:   item.path,
+			Reason: strings.Join(dedupeStrings(item.reason), "; "),
+			Risk:   fileRisk(item.path),
+		})
+	}
+	return out
+}
+
+func mergeSuggestions(base, extra []FileSuggestion) []FileSuggestion {
+	merged := make([]FileSuggestion, 0, len(base)+len(extra))
+	seen := make(map[string]struct{})
+	appendItem := func(item FileSuggestion) {
+		item.Path = strings.TrimSpace(item.Path)
+		item.Reason = strings.TrimSpace(item.Reason)
+		item.Risk = strings.ToLower(strings.TrimSpace(item.Risk))
+		if item.Path == "" {
+			return
+		}
+		key := strings.ToLower(item.Path)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		if item.Risk == "" {
+			item.Risk = fileRisk(item.Path)
+		}
+		merged = append(merged, item)
+	}
+	for _, item := range base {
+		appendItem(item)
+	}
+	for _, item := range extra {
+		appendItem(item)
+	}
+	if len(merged) > 5 {
+		merged = merged[:5]
+	}
+	return merged
+}
+
+func suggestedCommands(goal string) []string {
+	normalized := strings.ToLower(goal)
+	commands := []string{}
+	if strings.Contains(normalized, "test") || strings.Contains(normalized, "fix") || strings.Contains(normalized, "bug") {
+		commands = append(commands, "go test ./...")
+	}
+	if strings.Contains(normalized, "format") || strings.Contains(normalized, "fmt") {
+		commands = append(commands, "gofmt -w .")
+	}
+	if strings.Contains(normalized, "build") || strings.Contains(normalized, "compile") || strings.Contains(normalized, "release") {
+		commands = append(commands, "go build ./cmd/neoassist")
+	}
+	if len(commands) == 0 {
+		commands = append(commands, "go test ./...")
+		commands = append(commands, "go build ./cmd/neoassist")
+	}
+	return dedupeStrings(commands)
+}
+
+func fileRisk(path string) string {
+	switch ext := strings.ToLower(filepath.Ext(path)); ext {
+	case ".go", ".md", ".txt", ".json", ".yaml", ".yml", ".toml":
+		return "low"
+	case ".sh", ".ps1":
+		return "medium"
+	default:
+		return "medium"
+	}
+}
+
+func tokenize(value string) []string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.NewReplacer("-", " ", "_", " ", "/", " ", ".", " ").Replace(value)
+	return strings.Fields(value)
+}
+
+func trimLine(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) <= 140 {
+		return value
+	}
+	return value[:137] + "..."
+}
+
+func dedupeStrings(values []string) []string {
+	items := make([]string, 0, len(values))
+	seen := make(map[string]struct{})
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		key := strings.ToLower(value)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		items = append(items, value)
+	}
+	return items
+}
+
+func (s *Service) resolveRoot() (string, error) {
+	if s.root != "" {
+		return s.root, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace root: %w", err)
+	}
+	return discoverRoot(cwd), nil
+}
+
+func discoverRoot(start string) string {
+	current, err := filepath.Abs(start)
+	if err != nil {
+		return start
+	}
+	for {
+		if fileExists(filepath.Join(current, "go.mod")) || dirExists(filepath.Join(current, ".git")) {
+			return current
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return start
+		}
+		current = parent
+	}
+}
+
+func (s *Service) resolvePath(root, relative string) (string, error) {
+	relative = strings.TrimSpace(relative)
+	if relative == "" {
+		return "", errors.New("file path is required")
+	}
+	candidate := relative
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(root, candidate)
+	}
+	abs, err := filepath.Abs(candidate)
+	if err != nil {
+		return "", fmt.Errorf("resolve file path: %w", err)
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace root: %w", err)
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil {
+		return "", fmt.Errorf("check file path: %w", err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("file %q is outside the workspace root", relative)
+	}
+	return abs, nil
+}
+
+func shouldSkipPath(rel string, d fs.DirEntry) bool {
+	if rel == "." {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(rel))
+	if base == ".git" || base == "bin" || base == "dist" || base == ".gocache" || strings.HasPrefix(base, ".neoassist-") || base == ".plugin-smoke" || base == "node_modules" || base == "vendor" {
+		return true
+	}
+	if strings.HasSuffix(base, ".exe") || strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".out") {
+		return true
+	}
+	if strings.HasPrefix(base, ".") && d.IsDir() {
+		return true
+	}
+	return false
+}
+
+func isCodeFile(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".go", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".sh", ".ps1", ".sql", ".ts", ".tsx", ".js", ".jsx", ".py":
+		return true
+	default:
+		return false
+	}
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}

@@ -8,6 +8,7 @@ import (
 	"neoassist/internal/app/ai"
 	"neoassist/internal/app/alias"
 	"neoassist/internal/app/backup"
+	"neoassist/internal/app/code"
 	"neoassist/internal/app/doctor"
 	"neoassist/internal/app/explain"
 	"neoassist/internal/app/help"
@@ -35,6 +36,7 @@ type App struct {
 	Store          *sqlite.Store
 	AgentService   *agent.Service
 	SessionService *session.Service
+	CodeService    *code.Service
 	AliasService   *alias.Service
 	SnippetService *snippet.Service
 	HistoryService *history.Service
@@ -91,6 +93,7 @@ func New() (*App, error) {
 	pluginService := plugin.NewService(cfg.Plugins.Directory)
 	doctorService := doctor.NewService(cfg, info, shellService, pluginService, aiService, store.DB())
 	backupService := backup.NewService(cfg, aliasService, snippetService, historyService)
+	codeService := code.NewService("", aiService)
 	agentService := agent.NewService(
 		sqlite.NewAgentRunRepository(store.DB()),
 		aliasService,
@@ -112,6 +115,7 @@ func New() (*App, error) {
 		Store:          store,
 		AgentService:   agentService,
 		SessionService: sessionService,
+		CodeService:    codeService,
 		AliasService:   aliasService,
 		SnippetService: snippetService,
 		HistoryService: historyService,

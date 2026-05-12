@@ -219,4 +219,5 @@ The MVP keeps profiles lightweight in the config shape so Phase 2 can add profil
 - implemented: provider-backed AI flows support Gemini, OpenAI, and Ollama adapters
 - implemented: plugins are directory-based, manifest-driven executables discovered from the NeoAssist home directory
 - implemented: voice input is an optional local-command integration so users can bring Whisper or another speech engine
-- next: expand provider-aware multimodal workflows, release packaging, and optional plugin signing
+- implemented: workspace code tools provide repo mapping, search, excerpts, and draft code plans for agentic coding workflows
+- next: expand provider-aware multimodal workflows, release packaging, optional plugin signing, and deeper TUI diff review
