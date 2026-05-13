@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -206,7 +208,51 @@ show excerpts, and draft a focused change plan for a coding task.
 	diffCmd.Flags().BoolVar(&diffCached, "cached", false, "Show staged changes instead of unstaged changes")
 	diffCmd.Flags().IntVar(&diffUnified, "unified", 3, "Number of context lines in the patch")
 
-	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd, diffCmd)
+	var patchRoot string
+	var patchCached bool
+	patchCmd := &cobra.Command{
+		Use:   "patch",
+		Short: "Validate or apply a unified diff inside the workspace",
+		Long: stringsTrim(`
+Patch commands validate file paths before invoking git apply. Use "-" as the
+patch file to read a unified diff from stdin.
+`),
+	}
+	patchCmd.PersistentFlags().StringVar(&patchRoot, "root", "", "Workspace root to inspect")
+	patchCmd.PersistentFlags().BoolVar(&patchCached, "cached", false, "Validate or apply the patch against the Git index")
+
+	patchCheckCmd := &cobra.Command{
+		Use:   "check <patch-file|->",
+		Short: "Validate that a patch applies cleanly",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			contents, err := readPatchInput(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			result, err := codeServiceForRoot(app, patchRoot).CheckPatch(context.Background(), contents, patchCached)
+			renderPatchResult(app, cmd, result)
+			return err
+		},
+	}
+
+	patchApplyCmd := &cobra.Command{
+		Use:   "apply <patch-file|->",
+		Short: "Apply a validated patch to the workspace",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			contents, err := readPatchInput(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			result, err := codeServiceForRoot(app, patchRoot).ApplyPatch(context.Background(), contents, patchCached)
+			renderPatchResult(app, cmd, result)
+			return err
+		},
+	}
+	patchCmd.AddCommand(patchCheckCmd, patchApplyCmd)
+
+	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd, diffCmd, patchCmd)
 	return command
 }
 
@@ -238,4 +284,44 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func readPatchInput(cmd *cobra.Command, path string) (string, error) {
+	if strings.TrimSpace(path) == "-" {
+		contents, err := io.ReadAll(cmd.InOrStdin())
+		if err != nil {
+			return "", fmt.Errorf("read patch from stdin: %w", err)
+		}
+		return string(contents), nil
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read patch file: %w", err)
+	}
+	return string(contents), nil
+}
+
+func renderPatchResult(app *bootstrap.App, cmd *cobra.Command, result codeapp.PatchResult) {
+	status := "failed"
+	switch {
+	case result.Applied:
+		status = "applied"
+	case result.OK:
+		status = "valid"
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("Workspace patch", app.Renderer.KeyValue([][2]string{
+		{"Root", result.Root},
+		{"Status", status},
+		{"Check only", strconv.FormatBool(result.CheckOnly)},
+		{"Cached", strconv.FormatBool(result.Cached)},
+		{"Files", strconv.Itoa(len(result.Files))},
+	})))
+	if len(result.Files) > 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Patch files"))
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Bullets(result.Files))
+	}
+	if strings.TrimSpace(result.Output) != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("git apply output"))
+		fmt.Fprintln(cmd.OutOrStdout(), result.Output)
+	}
 }

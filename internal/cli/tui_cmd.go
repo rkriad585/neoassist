@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,7 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 	out := cmd.OutOrStdout()
 	in := cmd.InOrStdin()
 	fmt.Fprintln(out, app.Renderer.Card("NeoAssist TUI", app.Renderer.Bullets([]string{
-		"Commands: list, open <id>, resume <id>, search <query>, exec <command>, fix <run-id>, rerun <run-id>, fork <id>, export <id> <path>, help, quit",
+		"Commands: list, open <id>, resume <id>, search <query>, exec <command>, diff [path], patch-check <path>, patch-apply <path>, fix <run-id>, rerun <run-id>, fork <id>, export <id> <path>, help, quit",
 		"Active session: " + formatActiveSession(activeSession),
 	})))
 	if activeSession > 0 {
@@ -137,6 +138,14 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 			if err := renderWorkspaceDiff(app, cmd, rest); err != nil {
 				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
 			}
+		case "patch-check":
+			if err := runTUIPatch(app, cmd, rest, true); err != nil {
+				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
+			}
+		case "patch-apply":
+			if err := runTUIPatch(app, cmd, rest, false); err != nil {
+				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
+			}
 		case "fix":
 			id, err := parseTUIID(rest, "run")
 			if err != nil {
@@ -180,6 +189,8 @@ func renderTUIHelp(app *bootstrap.App, cmd *cobra.Command, activeSession int64) 
 		"search <query>: search session titles, objectives, and event payloads",
 		"exec <command>: run a direct command inside the active session",
 		"diff [path]: show a git diff for the workspace or a file",
+		"patch-check <path>: validate a unified diff file",
+		"patch-apply <path>: apply a unified diff file",
 		"fix <run-id>: build repair steps from a failed run",
 		"rerun <run-id>: replay a recorded command",
 		"fork <id>: create a new session from an existing objective",
@@ -373,4 +384,23 @@ func renderWorkspaceDiff(app *bootstrap.App, cmd *cobra.Command, raw string) err
 		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Warning("Diff output was truncated."))
 	}
 	return nil
+}
+
+func runTUIPatch(app *bootstrap.App, cmd *cobra.Command, raw string, checkOnly bool) error {
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return fmt.Errorf("patch file path is required")
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read patch file: %w", err)
+	}
+	if checkOnly {
+		result, err := app.CodeService.CheckPatch(context.Background(), string(contents), false)
+		renderPatchResult(app, cmd, result)
+		return err
+	}
+	result, err := app.CodeService.ApplyPatch(context.Background(), string(contents), false)
+	renderPatchResult(app, cmd, result)
+	return err
 }

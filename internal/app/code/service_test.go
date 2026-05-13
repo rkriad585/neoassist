@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -90,6 +91,60 @@ func TestServiceDiff(t *testing.T) {
 	}
 }
 
+func TestServicePatchCheckAndApply(t *testing.T) {
+	root := t.TempDir()
+	mustRun(t, root, "git", "init")
+	mustRun(t, root, "git", "config", "user.email", "neoassist@example.com")
+	mustRun(t, root, "git", "config", "user.name", "NeoAssist")
+	mustWrite(t, filepath.Join(root, "main.txt"), "old\n")
+	mustRun(t, root, "git", "add", "main.txt")
+	mustRun(t, root, "git", "commit", "-m", "initial")
+	mustWrite(t, filepath.Join(root, "main.txt"), "new\n")
+	patch := mustOutput(t, root, "git", "diff", "--", "main.txt")
+	mustWrite(t, filepath.Join(root, "main.txt"), "old\n")
+
+	service := NewService(root, nil)
+	check, err := service.CheckPatch(context.Background(), patch, false)
+	if err != nil {
+		t.Fatalf("check patch: %v", err)
+	}
+	if len(check.Files) != 1 || check.Files[0] != "main.txt" || !check.CheckOnly || !check.OK || check.Applied {
+		t.Fatalf("unexpected check result %#v", check)
+	}
+
+	applied, err := service.ApplyPatch(context.Background(), patch, false)
+	if err != nil {
+		t.Fatalf("apply patch: %v", err)
+	}
+	if !applied.OK || !applied.Applied {
+		t.Fatalf("expected patch to be applied: %#v", applied)
+	}
+	contents, err := os.ReadFile(filepath.Join(root, "main.txt"))
+	if err != nil {
+		t.Fatalf("read patched file: %v", err)
+	}
+	if strings.ReplaceAll(string(contents), "\r\n", "\n") != "new\n" {
+		t.Fatalf("expected patched contents, got %q", string(contents))
+	}
+}
+
+func TestServicePatchRejectsEscapingPath(t *testing.T) {
+	service := NewService(t.TempDir(), nil)
+	patch := strings.Join([]string{
+		"diff --git a/../evil.txt b/../evil.txt",
+		"--- a/../evil.txt",
+		"+++ b/../evil.txt",
+		"@@ -1 +1 @@",
+		"-old",
+		"+new",
+		"",
+	}, "\n")
+
+	if _, err := service.CheckPatch(context.Background(), patch, false); err == nil {
+		t.Fatalf("expected escaping patch path to be rejected")
+	}
+}
+
 func mustWrite(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -116,4 +171,15 @@ func mustRun(t *testing.T, dir string, name string, args ...string) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, string(output))
 	}
+}
+
+func mustOutput(t *testing.T, dir string, name string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s %v: %v", name, args, err)
+	}
+	return string(output)
 }

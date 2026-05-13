@@ -70,6 +70,16 @@ type DiffResult struct {
 	Truncated bool     `json:"truncated"`
 }
 
+type PatchResult struct {
+	Root      string   `json:"root"`
+	Files     []string `json:"files"`
+	CheckOnly bool     `json:"check_only"`
+	Cached    bool     `json:"cached"`
+	OK        bool     `json:"ok"`
+	Applied   bool     `json:"applied"`
+	Output    string   `json:"output"`
+}
+
 type DraftPlan struct {
 	Goal     string           `json:"goal"`
 	Summary  string           `json:"summary"`
@@ -416,6 +426,56 @@ func (s *Service) Diff(ctx context.Context, relative string, cached bool, unifie
 	}, nil
 }
 
+func (s *Service) CheckPatch(ctx context.Context, patch string, cached bool) (PatchResult, error) {
+	return s.applyPatch(ctx, patch, cached, true)
+}
+
+func (s *Service) ApplyPatch(ctx context.Context, patch string, cached bool) (PatchResult, error) {
+	return s.applyPatch(ctx, patch, cached, false)
+}
+
+func (s *Service) applyPatch(ctx context.Context, patch string, cached bool, checkOnly bool) (PatchResult, error) {
+	root, err := s.resolveRoot()
+	if err != nil {
+		return PatchResult{}, err
+	}
+	if strings.TrimSpace(patch) == "" {
+		return PatchResult{}, errors.New("patch contents are required")
+	}
+	files, err := validatePatchPaths(root, patch)
+	if err != nil {
+		return PatchResult{}, err
+	}
+
+	args := []string{"-C", root, "apply"}
+	if cached {
+		args = append(args, "--cached")
+	}
+	if checkOnly {
+		args = append(args, "--check")
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(patch)
+	output, err := cmd.CombinedOutput()
+	result := PatchResult{
+		Root:      root,
+		Files:     files,
+		CheckOnly: checkOnly,
+		Cached:    cached,
+		OK:        err == nil,
+		Applied:   !checkOnly && err == nil,
+		Output:    strings.TrimSpace(string(output)),
+	}
+	if err != nil {
+		if result.Output != "" {
+			return result, fmt.Errorf("git apply: %w: %s", err, result.Output)
+		}
+		return result, fmt.Errorf("git apply: %w", err)
+	}
+	return result, nil
+}
+
 func localDraft(goal string, mapData RepoMap, matches []SearchMatch) DraftPlan {
 	files := pickCandidateFiles(goal, mapData.Files, matches)
 	commands := suggestedCommands(goal)
@@ -554,6 +614,98 @@ func parseDiffFiles(text string) []string {
 		files = append(files, path)
 	}
 	return files
+}
+
+func validatePatchPaths(root, patch string) ([]string, error) {
+	paths := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, line := range strings.Split(patch, "\n") {
+		for _, path := range patchPathsFromLine(line) {
+			if strings.TrimSpace(path) == "" {
+				continue
+			}
+			if err := validateRelativePatchPath(root, path); err != nil {
+				return nil, err
+			}
+			key := strings.ToLower(filepath.ToSlash(path))
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			paths = append(paths, filepath.ToSlash(path))
+		}
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("patch does not contain any file paths")
+	}
+	return paths, nil
+}
+
+func patchPathsFromLine(line string) []string {
+	line = strings.TrimSpace(line)
+	if strings.HasPrefix(line, "diff --git ") {
+		parts := strings.Fields(line)
+		if len(parts) >= 4 {
+			return []string{trimPatchPrefix(parts[2]), trimPatchPrefix(parts[3])}
+		}
+	}
+	if strings.HasPrefix(line, "+++ ") || strings.HasPrefix(line, "--- ") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			path := trimPatchPrefix(fields[1])
+			if path != "" {
+				return []string{path}
+			}
+		}
+	}
+	return nil
+}
+
+func trimPatchPrefix(path string) string {
+	path = strings.TrimSpace(path)
+	path = strings.Trim(path, `"`)
+	if path == "" || path == "/dev/null" {
+		return ""
+	}
+	path = strings.TrimPrefix(path, "a/")
+	path = strings.TrimPrefix(path, "b/")
+	return filepath.Clean(filepath.FromSlash(path))
+}
+
+func validateRelativePatchPath(root, path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	if filepath.IsAbs(path) {
+		return fmt.Errorf("patch path %q must be relative", path)
+	}
+	clean := filepath.Clean(filepath.FromSlash(path))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("patch path %q escapes the workspace", path)
+	}
+	parts := strings.Split(clean, string(filepath.Separator))
+	for _, part := range parts {
+		if strings.EqualFold(part, ".git") {
+			return fmt.Errorf("patch path %q targets .git internals", path)
+		}
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return fmt.Errorf("resolve workspace root: %w", err)
+	}
+	target, err := filepath.Abs(filepath.Join(rootAbs, clean))
+	if err != nil {
+		return fmt.Errorf("resolve patch path: %w", err)
+	}
+	rel, err := filepath.Rel(rootAbs, target)
+	if err != nil {
+		return fmt.Errorf("check patch path: %w", err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("patch path %q escapes the workspace", path)
+	}
+	return nil
 }
 
 func suggestedCommands(goal string) []string {
