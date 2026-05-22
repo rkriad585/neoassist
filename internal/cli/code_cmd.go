@@ -208,6 +208,30 @@ show excerpts, and draft a focused change plan for a coding task.
 	diffCmd.Flags().BoolVar(&diffCached, "cached", false, "Show staged changes instead of unstaged changes")
 	diffCmd.Flags().IntVar(&diffUnified, "unified", 3, "Number of context lines in the patch")
 
+	var (
+		reviewRoot   string
+		reviewCached bool
+	)
+	reviewCmd := &cobra.Command{
+		Use:   "review [path]",
+		Short: "Review workspace changes for common risks",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			target := ""
+			if len(args) == 1 {
+				target = args[0]
+			}
+			review, err := codeServiceForRoot(app, reviewRoot).Review(context.Background(), target, reviewCached)
+			if err != nil {
+				return err
+			}
+			renderCodeReview(app, cmd, review)
+			return nil
+		},
+	}
+	reviewCmd.Flags().StringVar(&reviewRoot, "root", "", "Workspace root to inspect")
+	reviewCmd.Flags().BoolVar(&reviewCached, "cached", false, "Review staged changes instead of unstaged changes")
+
 	var patchRoot string
 	var patchCached bool
 	patchCmd := &cobra.Command{
@@ -252,7 +276,7 @@ patch file to read a unified diff from stdin.
 	}
 	patchCmd.AddCommand(patchCheckCmd, patchApplyCmd)
 
-	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd, diffCmd, patchCmd)
+	command.AddCommand(mapCmd, searchCmd, showCmd, planCmd, diffCmd, reviewCmd, patchCmd)
 	return command
 }
 
@@ -323,5 +347,49 @@ func renderPatchResult(app *bootstrap.App, cmd *cobra.Command, result codeapp.Pa
 	if strings.TrimSpace(result.Output) != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("git apply output"))
 		fmt.Fprintln(cmd.OutOrStdout(), result.Output)
+	}
+}
+
+func renderCodeReview(app *bootstrap.App, cmd *cobra.Command, review codeapp.ReviewResult) {
+	fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("Code review", app.Renderer.KeyValue([][2]string{
+		{"Root", review.Root},
+		{"Path", firstNonEmpty(review.Path, "all files")},
+		{"Cached", strconv.FormatBool(review.Cached)},
+		{"Summary", review.Summary},
+	})))
+	if review.Empty {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Muted("No changes to review."))
+		return
+	}
+	if len(review.Files) > 0 {
+		rows := make([][]string, 0, len(review.Files))
+		for _, file := range review.Files {
+			rows = append(rows, []string{
+				file.Path,
+				file.Risk,
+				strconv.Itoa(file.Hunks),
+				fmt.Sprintf("+%d/-%d", file.Additions, file.Deletions),
+			})
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Changed files"))
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Path", "Risk", "Hunks", "Lines"}, rows))
+	}
+	if len(review.Findings) > 0 {
+		rows := make([][]string, 0, len(review.Findings))
+		for _, finding := range review.Findings {
+			location := finding.Path
+			if finding.Line > 0 {
+				location = fmt.Sprintf("%s:%d", finding.Path, finding.Line)
+			}
+			rows = append(rows, []string{finding.Severity, location, finding.Title, finding.Detail})
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Findings"))
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Severity", "Location", "Title", "Detail"}, rows))
+	} else {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success("No deterministic findings."))
+	}
+	if len(review.Commands) > 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Section("Suggested validation"))
+		fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Bullets(review.Commands))
 	}
 }

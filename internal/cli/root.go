@@ -41,6 +41,7 @@ MVP commands:
   neoassist tui
   neoassist code map
   neoassist code diff
+  neoassist code review
   neoassist code patch check changes.patch
   neoassist ai ask "why is Docker refusing connections?"
   neoassist plugin list

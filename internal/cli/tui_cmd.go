@@ -38,7 +38,7 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 	out := cmd.OutOrStdout()
 	in := cmd.InOrStdin()
 	fmt.Fprintln(out, app.Renderer.Card("NeoAssist TUI", app.Renderer.Bullets([]string{
-		"Commands: list, open <id>, resume <id>, search <query>, exec <command>, diff [path], patch-check <path>, patch-apply <path>, fix <run-id>, rerun <run-id>, fork <id>, export <id> <path>, help, quit",
+		"Commands: list, open <id>, resume <id>, search <query>, exec <command>, diff [path], review [path], patch-check <path>, patch-apply <path>, fix <run-id>, rerun <run-id>, fork <id>, export <id> <path>, help, quit",
 		"Active session: " + formatActiveSession(activeSession),
 	})))
 	if activeSession > 0 {
@@ -138,6 +138,10 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 			if err := renderWorkspaceDiff(app, cmd, rest); err != nil {
 				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
 			}
+		case "review":
+			if err := renderTUIReview(app, cmd, rest); err != nil {
+				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
+			}
 		case "patch-check":
 			if err := runTUIPatch(app, cmd, rest, true); err != nil {
 				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
@@ -189,6 +193,7 @@ func renderTUIHelp(app *bootstrap.App, cmd *cobra.Command, activeSession int64) 
 		"search <query>: search session titles, objectives, and event payloads",
 		"exec <command>: run a direct command inside the active session",
 		"diff [path]: show a git diff for the workspace or a file",
+		"review [path]: review workspace changes for common risks",
 		"patch-check <path>: validate a unified diff file",
 		"patch-apply <path>: apply a unified diff file",
 		"fix <run-id>: build repair steps from a failed run",
@@ -403,4 +408,14 @@ func runTUIPatch(app *bootstrap.App, cmd *cobra.Command, raw string, checkOnly b
 	result, err := app.CodeService.ApplyPatch(context.Background(), string(contents), false)
 	renderPatchResult(app, cmd, result)
 	return err
+}
+
+func renderTUIReview(app *bootstrap.App, cmd *cobra.Command, raw string) error {
+	target := strings.TrimSpace(raw)
+	review, err := app.CodeService.Review(context.Background(), target, false)
+	if err != nil {
+		return err
+	}
+	renderCodeReview(app, cmd, review)
+	return nil
 }

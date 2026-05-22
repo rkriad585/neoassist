@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 )
+
+var diffHunkPattern = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
 
 type FileStat struct {
 	Path       string    `json:"path"`
@@ -78,6 +81,33 @@ type PatchResult struct {
 	OK        bool     `json:"ok"`
 	Applied   bool     `json:"applied"`
 	Output    string   `json:"output"`
+}
+
+type ReviewFile struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Hunks     int    `json:"hunks"`
+	Risk      string `json:"risk"`
+}
+
+type ReviewFinding struct {
+	Severity string `json:"severity"`
+	Path     string `json:"path,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+}
+
+type ReviewResult struct {
+	Root     string          `json:"root"`
+	Path     string          `json:"path"`
+	Cached   bool            `json:"cached"`
+	Summary  string          `json:"summary"`
+	Empty    bool            `json:"empty"`
+	Files    []ReviewFile    `json:"files"`
+	Findings []ReviewFinding `json:"findings"`
+	Commands []string        `json:"commands"`
 }
 
 type DraftPlan struct {
@@ -434,6 +464,15 @@ func (s *Service) ApplyPatch(ctx context.Context, patch string, cached bool) (Pa
 	return s.applyPatch(ctx, patch, cached, false)
 }
 
+func (s *Service) Review(ctx context.Context, relative string, cached bool) (ReviewResult, error) {
+	diff, err := s.Diff(ctx, relative, cached, 3)
+	if err != nil {
+		return ReviewResult{}, err
+	}
+	result := reviewDiff(diff)
+	return result, nil
+}
+
 func (s *Service) applyPatch(ctx context.Context, patch string, cached bool, checkOnly bool) (PatchResult, error) {
 	root, err := s.resolveRoot()
 	if err != nil {
@@ -474,6 +513,283 @@ func (s *Service) applyPatch(ctx context.Context, patch string, cached bool, che
 		return result, fmt.Errorf("git apply: %w", err)
 	}
 	return result, nil
+}
+
+func reviewDiff(diff DiffResult) ReviewResult {
+	result := ReviewResult{
+		Root:    diff.Root,
+		Path:    diff.Path,
+		Cached:  diff.Cached,
+		Summary: "No workspace changes were found.",
+		Empty:   strings.TrimSpace(diff.Text) == "",
+	}
+	if result.Empty {
+		return result
+	}
+	result.Files, result.Findings = parseReviewDiff(diff.Text)
+	if diff.Truncated {
+		result.Findings = append(result.Findings, ReviewFinding{
+			Severity: "high",
+			Title:    "Diff output was truncated",
+			Detail:   "Review the full Git diff before applying or committing this change.",
+		})
+	}
+	result.Findings = append(result.Findings, reviewFileFindings(result.Files)...)
+	result.Files = applyFindingRisk(result.Files, result.Findings)
+	result.Commands = reviewCommands(result.Files)
+	result.Summary = reviewSummary(result.Files, result.Findings)
+	return result
+}
+
+func parseReviewDiff(text string) ([]ReviewFile, []ReviewFinding) {
+	stats := make(map[string]*ReviewFile)
+	order := make([]string, 0)
+	findings := make([]ReviewFinding, 0)
+	currentPath := ""
+	newLine := 0
+
+	ensure := func(path string) *ReviewFile {
+		path = filepath.ToSlash(strings.TrimSpace(path))
+		if path == "" {
+			return nil
+		}
+		item := stats[path]
+		if item == nil {
+			item = &ReviewFile{Path: path, Risk: "low"}
+			stats[path] = item
+			order = append(order, path)
+		}
+		return item
+	}
+
+	for _, line := range strings.Split(text, "\n") {
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			parts := strings.Fields(line)
+			if len(parts) >= 4 {
+				currentPath = strings.TrimPrefix(parts[2], "a/")
+				ensure(currentPath)
+			}
+		case strings.HasPrefix(line, "+++ "):
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[1] != "/dev/null" {
+				currentPath = trimPatchPrefix(fields[1])
+				ensure(currentPath)
+			}
+		case strings.HasPrefix(line, "@@ "):
+			match := diffHunkPattern.FindStringSubmatch(line)
+			if len(match) == 2 {
+				_, _ = fmt.Sscanf(match[1], "%d", &newLine)
+			}
+			if file := ensure(currentPath); file != nil {
+				file.Hunks++
+			}
+		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
+			if file := ensure(currentPath); file != nil {
+				file.Additions++
+			}
+			findings = append(findings, reviewAddedLine(currentPath, newLine, line[1:])...)
+			newLine++
+		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+			if file := ensure(currentPath); file != nil {
+				file.Deletions++
+			}
+		default:
+			if strings.HasPrefix(line, " ") || line == "" {
+				newLine++
+			}
+		}
+	}
+
+	files := make([]ReviewFile, 0, len(order))
+	for _, path := range order {
+		item := stats[path]
+		item.Risk = reviewFileRisk(*item)
+		files = append(files, *item)
+	}
+	return files, findings
+}
+
+func reviewAddedLine(path string, lineNumber int, value string) []ReviewFinding {
+	lower := strings.ToLower(value)
+	findings := make([]ReviewFinding, 0)
+	if looksLikeSecretAddition(lower) {
+		findings = append(findings, ReviewFinding{
+			Severity: "high",
+			Path:     filepath.ToSlash(path),
+			Line:     lineNumber,
+			Title:    "Potential secret added",
+			Detail:   "The added line contains credential-like text. Move secrets to environment variables or a secret store.",
+		})
+	}
+	if strings.Contains(value, "panic(") {
+		findings = append(findings, ReviewFinding{
+			Severity: "medium",
+			Path:     filepath.ToSlash(path),
+			Line:     lineNumber,
+			Title:    "New panic path",
+			Detail:   "A new panic can crash the CLI. Prefer returning contextual errors unless the state is unrecoverable.",
+		})
+	}
+	if strings.Contains(value, "fmt.Println") || strings.Contains(value, "console.log") {
+		findings = append(findings, ReviewFinding{
+			Severity: "low",
+			Path:     filepath.ToSlash(path),
+			Line:     lineNumber,
+			Title:    "Debug-style output added",
+			Detail:   "Confirm this output belongs in the user-facing command path.",
+		})
+	}
+	return findings
+}
+
+func reviewFileFindings(files []ReviewFile) []ReviewFinding {
+	findings := make([]ReviewFinding, 0)
+	for _, file := range files {
+		changed := file.Additions + file.Deletions
+		ext := strings.ToLower(filepath.Ext(file.Path))
+		base := strings.ToLower(filepath.Base(file.Path))
+		switch {
+		case base == "go.mod" || base == "go.sum":
+			findings = append(findings, ReviewFinding{
+				Severity: "medium",
+				Path:     file.Path,
+				Title:    "Dependency metadata changed",
+				Detail:   "Dependency changes should be checked with `go mod tidy` and the full test suite.",
+			})
+		case ext == ".json" || ext == ".yaml" || ext == ".yml" || ext == ".toml":
+			findings = append(findings, ReviewFinding{
+				Severity: "medium",
+				Path:     file.Path,
+				Title:    "Configuration file changed",
+				Detail:   "Validate config migration and default behavior for existing users.",
+			})
+		case ext == ".ps1" || ext == ".sh":
+			findings = append(findings, ReviewFinding{
+				Severity: "medium",
+				Path:     file.Path,
+				Title:    "Shell script changed",
+				Detail:   "Review quoting, path handling, and cross-platform assumptions before running this script.",
+			})
+		}
+		if changed >= 300 {
+			findings = append(findings, ReviewFinding{
+				Severity: "medium",
+				Path:     file.Path,
+				Title:    "Large file change",
+				Detail:   fmt.Sprintf("%d lines changed in one file. Consider splitting review by behavior or module.", changed),
+			})
+		}
+	}
+	return findings
+}
+
+func reviewFileRisk(file ReviewFile) string {
+	changed := file.Additions + file.Deletions
+	ext := strings.ToLower(filepath.Ext(file.Path))
+	base := strings.ToLower(filepath.Base(file.Path))
+	switch {
+	case changed >= 300:
+		return "medium"
+	case base == "go.mod" || base == "go.sum":
+		return "medium"
+	case ext == ".json" || ext == ".yaml" || ext == ".yml" || ext == ".toml" || ext == ".ps1" || ext == ".sh":
+		return "medium"
+	default:
+		return "low"
+	}
+}
+
+func applyFindingRisk(files []ReviewFile, findings []ReviewFinding) []ReviewFile {
+	risks := make(map[string]string)
+	for _, finding := range findings {
+		if finding.Path == "" {
+			continue
+		}
+		current := risks[finding.Path]
+		switch {
+		case finding.Severity == "high":
+			risks[finding.Path] = "high"
+		case finding.Severity == "medium" && current != "high":
+			risks[finding.Path] = "medium"
+		}
+	}
+	for index := range files {
+		if risk := risks[files[index].Path]; risk != "" {
+			files[index].Risk = risk
+		}
+	}
+	return files
+}
+
+func reviewCommands(files []ReviewFile) []string {
+	commands := []string{}
+	hasGo := false
+	hasGoMod := false
+	hasDocs := false
+	for _, file := range files {
+		ext := strings.ToLower(filepath.Ext(file.Path))
+		base := strings.ToLower(filepath.Base(file.Path))
+		if ext == ".go" {
+			hasGo = true
+		}
+		if base == "go.mod" || base == "go.sum" {
+			hasGoMod = true
+		}
+		if ext == ".md" {
+			hasDocs = true
+		}
+	}
+	if hasGoMod {
+		commands = append(commands, "go mod tidy")
+	}
+	if hasGo {
+		commands = append(commands, "gofmt -w <changed-go-files>")
+		commands = append(commands, "go test ./...")
+	}
+	if hasDocs && !hasGo {
+		commands = append(commands, "neoassist code diff")
+	}
+	if len(commands) == 0 {
+		commands = append(commands, "neoassist code diff")
+	}
+	return dedupeStrings(commands)
+}
+
+func reviewSummary(files []ReviewFile, findings []ReviewFinding) string {
+	additions := 0
+	deletions := 0
+	for _, file := range files {
+		additions += file.Additions
+		deletions += file.Deletions
+	}
+	high := 0
+	medium := 0
+	for _, finding := range findings {
+		switch finding.Severity {
+		case "high":
+			high++
+		case "medium":
+			medium++
+		}
+	}
+	return fmt.Sprintf("Reviewed %d changed file(s), +%d/-%d lines, %d high and %d medium finding(s).", len(files), additions, deletions, high, medium)
+}
+
+func containsAny(value string, needles []string) bool {
+	for _, needle := range needles {
+		if strings.Contains(value, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeSecretAddition(value string) bool {
+	if !containsAny(value, []string{"password", "passwd", "api_key", "apikey", "secret", "token", "private_key"}) {
+		return false
+	}
+	return strings.Contains(value, "=") || strings.Contains(value, ":") || strings.Contains(value, ":=")
 }
 
 func localDraft(goal string, mapData RepoMap, matches []SearchMatch) DraftPlan {

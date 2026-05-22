@@ -222,4 +222,5 @@ The MVP keeps profiles lightweight in the config shape so Phase 2 can add profil
 - implemented: workspace code tools provide repo mapping, search, excerpts, and draft code plans for agentic coding workflows
 - implemented: workspace diff review surfaces real Git changes for CLI and TUI inspection before applying or approving edits
 - implemented: workspace patch workflows validate unified diffs, reject unsafe paths, and apply approved patches through Git
+- implemented: deterministic workspace code review flags common risk patterns in diffs and suggests validation commands
 - next: expand provider-aware multimodal workflows, release packaging, optional plugin signing, and richer patch proposal workflows

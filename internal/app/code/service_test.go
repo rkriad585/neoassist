@@ -145,6 +145,52 @@ func TestServicePatchRejectsEscapingPath(t *testing.T) {
 	}
 }
 
+func TestServiceReviewFindsCommonRisks(t *testing.T) {
+	root := t.TempDir()
+	mustRun(t, root, "git", "init")
+	mustRun(t, root, "git", "config", "user.email", "neoassist@example.com")
+	mustRun(t, root, "git", "config", "user.name", "NeoAssist")
+	mustWrite(t, filepath.Join(root, "main.go"), "package main\n\nfunc main() {}\n")
+	mustRun(t, root, "git", "add", "main.go")
+	mustRun(t, root, "git", "commit", "-m", "initial")
+	mustWrite(t, filepath.Join(root, "main.go"), strings.Join([]string{
+		"package main",
+		"",
+		"import \"fmt\"",
+		"",
+		"const apiToken = \"secret-value\"",
+		"",
+		"func main() {",
+		"\tfmt.Println(apiToken)",
+		"\tpanic(\"boom\")",
+		"}",
+		"",
+	}, "\n"))
+
+	review, err := NewService(root, nil).Review(context.Background(), "", false)
+	if err != nil {
+		t.Fatalf("review: %v", err)
+	}
+	if review.Empty {
+		t.Fatalf("expected review to see changes")
+	}
+	if len(review.Files) != 1 || review.Files[0].Path != "main.go" {
+		t.Fatalf("unexpected review files %#v", review.Files)
+	}
+	if review.Files[0].Risk != "high" {
+		t.Fatalf("expected file risk to reflect high finding, got %#v", review.Files[0])
+	}
+	if !hasFinding(review.Findings, "high", "Potential secret added") {
+		t.Fatalf("expected secret finding, got %#v", review.Findings)
+	}
+	if !hasFinding(review.Findings, "medium", "New panic path") {
+		t.Fatalf("expected panic finding, got %#v", review.Findings)
+	}
+	if !hasCommand(review.Commands, "go test ./...") {
+		t.Fatalf("expected Go validation command, got %#v", review.Commands)
+	}
+}
+
 func mustWrite(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -158,6 +204,24 @@ func mustWrite(t *testing.T, path, contents string) {
 func containsPath(files []FileStat, target string) bool {
 	for _, file := range files {
 		if file.Path == target {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFinding(findings []ReviewFinding, severity, title string) bool {
+	for _, finding := range findings {
+		if finding.Severity == severity && finding.Title == title {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCommand(commands []string, target string) bool {
+	for _, command := range commands {
+		if command == target {
 			return true
 		}
 	}
