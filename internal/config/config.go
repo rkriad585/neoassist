@@ -41,6 +41,14 @@ type LogSettings struct {
 	FilePath string `json:"file_path,omitempty"`
 }
 
+type AgentSettings struct {
+	ApprovalMode          string   `json:"approval_mode"`
+	MaxIterations         int      `json:"max_iterations"`
+	CommandTimeoutSeconds int      `json:"command_timeout_seconds,omitempty"`
+	AllowPatterns         []string `json:"allow_patterns,omitempty"`
+	DenyPatterns          []string `json:"deny_patterns,omitempty"`
+}
+
 type Profile struct {
 	DefaultShell string     `json:"default_shell"`
 	Theme        string     `json:"theme"`
@@ -60,6 +68,7 @@ type Config struct {
 	Plugins         PluginSettings     `json:"plugins"`
 	Voice           VoiceSettings      `json:"voice"`
 	Log             LogSettings        `json:"log"`
+	Agent           AgentSettings      `json:"agent"`
 	Profiles        map[string]Profile `json:"profiles"`
 }
 
@@ -176,6 +185,7 @@ func defaultConfig(baseDir, configPath string) *Config {
 		Plugins:         defaultPluginSettings(baseDir),
 		Voice:           defaultVoiceSettings(),
 		Log:             defaultLogSettings(baseDir),
+		Agent:           defaultAgentSettings(),
 		Profiles: map[string]Profile{
 			"default": {
 				DefaultShell: platform.DefaultShellForOS(),
@@ -206,6 +216,7 @@ func (c *Config) applyDefaults() {
 	c.Plugins = normalizePluginSettings(c.Plugins, c.BaseDir)
 	c.Voice = normalizeVoiceSettings(c.Voice)
 	c.Log = normalizeLogSettings(c.Log, c.BaseDir)
+	c.Agent = normalizeAgentSettings(c.Agent)
 	if c.Profiles == nil {
 		c.Profiles = make(map[string]Profile)
 	}
@@ -424,4 +435,58 @@ func normalizeLogSettings(settings LogSettings, baseDir string) LogSettings {
 	}
 	settings.Level = strings.ToLower(strings.TrimSpace(settings.Level))
 	return settings
+}
+
+func defaultAgentSettings() AgentSettings {
+	return AgentSettings{
+		ApprovalMode:  "safe-auto",
+		MaxIterations: 3,
+		DenyPatterns: []string{
+			"rm -rf *",
+			"git reset --hard",
+			"git clean *",
+			"terraform destroy*",
+		},
+	}
+}
+
+func normalizeAgentSettings(settings AgentSettings) AgentSettings {
+	defaults := defaultAgentSettings()
+	switch strings.ToLower(strings.TrimSpace(settings.ApprovalMode)) {
+	case "manual", "safe-auto", "full-auto":
+		settings.ApprovalMode = strings.ToLower(strings.TrimSpace(settings.ApprovalMode))
+	default:
+		settings.ApprovalMode = defaults.ApprovalMode
+	}
+	if settings.MaxIterations <= 0 {
+		settings.MaxIterations = defaults.MaxIterations
+	}
+	if settings.CommandTimeoutSeconds < 0 {
+		settings.CommandTimeoutSeconds = 0
+	}
+	settings.AllowPatterns = compactStrings(settings.AllowPatterns)
+	if len(settings.DenyPatterns) == 0 {
+		settings.DenyPatterns = defaults.DenyPatterns
+	} else {
+		settings.DenyPatterns = compactStrings(settings.DenyPatterns)
+	}
+	return settings
+}
+
+func compactStrings(values []string) []string {
+	items := make([]string, 0, len(values))
+	seen := make(map[string]struct{})
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		key := strings.ToLower(value)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		items = append(items, value)
+	}
+	return items
 }

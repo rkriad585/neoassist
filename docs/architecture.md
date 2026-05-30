@@ -1,5 +1,7 @@
 # NeoAssist Architecture
 
+Related docs: [Installation](installation.md), [Configuration](configuration.md), [Command Reference](commands.md), [Agent Workflows](agent-workflows.md), [AI Providers](ai-providers.md), and [Development](development.md).
+
 ## Goal
 
 NeoAssist is designed as a production-leaning CLI product instead of a demo script. The codebase is structured so the shell interface, business logic, persistence, and platform-specific behavior remain separated.
@@ -25,6 +27,7 @@ Responsibilities:
 
 - alias lifecycle and execution
 - agent planning, execution capture, repair planning, and run history
+- agent command risk classification, approval policy enforcement, tool loops, and observe-plan-execute-repair loops
 - persistent agent sessions with append-only timeline events
 - interactive terminal console for browsing sessions, replaying runs, and triggering repair actions
 - backup export/import orchestration
@@ -67,6 +70,7 @@ Responsibilities:
 - keep alias, snippet, and history queries isolated from CLI code
 - persist agent run records with captured stdout/stderr, exit code, duration, shell, and working directory
 - persist sessions and timeline events for resumable agent workflows
+- persist approval, denial, repair, replay, and command-run events as auditable session timeline entries
 
 ### 5. Bootstrap layer
 
@@ -223,4 +227,5 @@ The MVP keeps profiles lightweight in the config shape so Phase 2 can add profil
 - implemented: workspace diff review surfaces real Git changes for CLI and TUI inspection before applying or approving edits
 - implemented: workspace patch workflows validate unified diffs, reject unsafe paths, and apply approved patches through Git
 - implemented: deterministic workspace code review flags common risk patterns in diffs and suggests validation commands
+- implemented: Phase 7 agentic terminal loop with internal tool loops, command risk classification, approval modes, policy allow/deny patterns, and TUI approval support
 - next: expand provider-aware multimodal workflows, release packaging, optional plugin signing, and richer patch proposal workflows

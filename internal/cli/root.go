@@ -37,6 +37,9 @@ MVP commands:
   neoassist search docker
   neoassist doctor
   neoassist agent plan "check docker daemon"
+  neoassist agent inspect "git reset --hard"
+  neoassist agent loop "fix failing tests" --ai
+  neoassist agent tool-loop "fix failing tests" --ai
   neoassist session list
   neoassist tui
   neoassist code map

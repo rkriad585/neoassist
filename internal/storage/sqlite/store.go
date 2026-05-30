@@ -57,7 +57,7 @@ func (s *Store) Close() error {
 }
 
 func migrate(db *sql.DB) error {
-	statements := []string{
+	schemaStatements := []string{
 		`PRAGMA journal_mode = WAL;`,
 		`CREATE TABLE IF NOT EXISTS aliases (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,6 +119,18 @@ func migrate(db *sql.DB) error {
 			created_at TEXT NOT NULL,
 			FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE
 		);`,
+	}
+
+	for _, statement := range schemaStatements {
+		if _, err := db.Exec(statement); err != nil {
+			return fmt.Errorf("run sqlite migration: %w", err)
+		}
+	}
+	if err := ensureColumn(db, "agent_runs", "session_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+
+	indexStatements := []string{
 		`CREATE INDEX IF NOT EXISTS idx_aliases_name ON aliases(name);`,
 		`CREATE INDEX IF NOT EXISTS idx_snippets_name ON snippets(name);`,
 		`CREATE INDEX IF NOT EXISTS idx_history_command ON command_history(command);`,
@@ -129,13 +141,10 @@ func migrate(db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_session_events_session_id ON session_events(session_id, created_at ASC);`,
 	}
 
-	for _, statement := range statements {
+	for _, statement := range indexStatements {
 		if _, err := db.Exec(statement); err != nil {
 			return fmt.Errorf("run sqlite migration: %w", err)
 		}
-	}
-	if err := ensureColumn(db, "agent_runs", "session_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-		return err
 	}
 	return nil
 }

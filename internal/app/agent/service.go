@@ -125,6 +125,8 @@ type RunSelection struct {
 	RunAll           bool
 	ContinueOnError  bool
 	WorkingDirectory string
+	Approval         ApprovalPolicy
+	Approver         Approver
 	Stdout           io.Writer
 	Stderr           io.Writer
 }
@@ -147,6 +149,38 @@ type RepairPlan struct {
 	Warnings []string
 	Steps    []Step
 	UsedAI   bool
+}
+
+type ToolDefinition struct {
+	Name        string
+	Description string
+	Mutates     bool
+}
+
+type ToolCall struct {
+	Name     string
+	Input    string
+	Summary  string
+	Results  []string
+	Duration time.Duration
+}
+
+type ToolLoopOptions struct {
+	SessionID        int64
+	WorkingDirectory string
+	AllowAI          bool
+	ForceCommand     bool
+	MaxToolCalls     int
+}
+
+type ToolLoopReport struct {
+	SessionID int64
+	Goal      string
+	Summary   string
+	Calls     []ToolCall
+	Plan      Plan
+	Warnings  []string
+	UsedAI    bool
 }
 
 type Service struct {
@@ -179,6 +213,17 @@ func NewService(repo Repository, aliases AliasResolver, snippets SnippetResolver
 		history:         history,
 		sessions:        sessions,
 		suggestionLimit: suggestionLimit,
+	}
+}
+
+func ToolCatalog() []ToolDefinition {
+	return []ToolDefinition{
+		{Name: "suggest.search", Description: "Search aliases, snippets, and successful command history for goal-relevant commands.", Mutates: false},
+		{Name: "agent.plan", Description: "Build a validated terminal plan from local context and optional structured AI output.", Mutates: false},
+		{Name: "shell.inspect", Description: "Check whether planned command executables resolve in the active shell.", Mutates: false},
+		{Name: "risk.assess", Description: "Classify planned commands as read, write, network, deploy, or destructive.", Mutates: false},
+		{Name: "agent.execute", Description: "Execute approved plan steps through the configured shell with captured output.", Mutates: true},
+		{Name: "agent.repair", Description: "Analyze captured failures and produce repair commands.", Mutates: false},
 	}
 }
 
@@ -251,6 +296,81 @@ func (s *Service) Start(ctx context.Context, goal string, options PlanOptions) (
 	return record, plan, nil
 }
 
+func (s *Service) ToolLoop(ctx context.Context, goal string, options ToolLoopOptions) (ToolLoopReport, error) {
+	goal = strings.TrimSpace(goal)
+	if goal == "" {
+		return ToolLoopReport{}, fmt.Errorf("goal is required")
+	}
+	maxCalls := options.MaxToolCalls
+	if maxCalls <= 0 {
+		maxCalls = 6
+	}
+	cwd := normalizeWorkingDirectory(options.WorkingDirectory)
+	report := ToolLoopReport{
+		Goal:    goal,
+		Summary: "NeoAssist gathered local tool context, built a command plan, and classified command risk before execution.",
+	}
+	addCall := func(name, input, summary string, started time.Time, results []string) {
+		if len(report.Calls) >= maxCalls {
+			return
+		}
+		report.Calls = append(report.Calls, ToolCall{
+			Name:     name,
+			Input:    strings.TrimSpace(input),
+			Summary:  strings.TrimSpace(summary),
+			Results:  compactToolResults(results),
+			Duration: time.Since(started),
+		})
+	}
+
+	if s.suggestions != nil && !options.ForceCommand {
+		started := time.Now()
+		items, err := s.suggestions.Suggest(ctx, goal, s.suggestionLimit)
+		if err != nil {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("suggest.search failed: %v", err))
+		} else {
+			items = filterSuggestions(goal, items)
+			addCall("suggest.search", goal, fmt.Sprintf("Found %d relevant local suggestion(s).", len(items)), started, suggestionToolResults(items))
+		}
+	}
+
+	started := time.Now()
+	plan, err := s.Plan(ctx, goal, PlanOptions{
+		SessionID:        options.SessionID,
+		WorkingDirectory: cwd,
+		AllowAI:          options.AllowAI,
+		ForceCommand:     options.ForceCommand,
+	})
+	if err != nil {
+		report.Warnings = dedupeStrings(report.Warnings)
+		return report, err
+	}
+	addCall("agent.plan", goal, fmt.Sprintf("Built %d step plan with %s confidence.", len(plan.Steps), plan.Confidence), started, planToolResults(plan))
+
+	if s.inspector != nil {
+		started = time.Now()
+		addCall("shell.inspect", plan.Shell, "Inspected executables referenced by the planned commands.", started, s.inspectPlanCommands(ctx, plan))
+	}
+
+	started = time.Now()
+	addCall("risk.assess", NormalizeApprovalMode(DefaultApprovalPolicy().Mode), "Classified every planned command before execution.", started, riskToolResults(plan))
+
+	if s.sessions != nil {
+		record, err := s.ensureSession(ctx, plan, options.SessionID)
+		if err != nil {
+			return report, err
+		}
+		plan.SessionID = record.ID
+		report.SessionID = record.ID
+		s.recordPlanEvents(ctx, plan)
+	}
+	report.Plan = plan
+	report.UsedAI = plan.UsedAI
+	report.Warnings = dedupeStrings(append(report.Warnings, plan.Warnings...))
+	s.recordToolLoopEvent(ctx, report)
+	return report, nil
+}
+
 func (s *Service) ensureSession(ctx context.Context, plan Plan, sessionID int64) (sessionapp.Record, error) {
 	if s.sessions == nil {
 		return sessionapp.Record{}, fmt.Errorf("session storage is not configured")
@@ -306,6 +426,46 @@ func (s *Service) recordRepairEvent(ctx context.Context, repair RepairPlan) {
 	})
 }
 
+func (s *Service) recordToolLoopEvent(ctx context.Context, report ToolLoopReport) {
+	if s.sessions == nil || report.SessionID == 0 {
+		return
+	}
+	calls := make([]map[string]any, 0, len(report.Calls))
+	for _, call := range report.Calls {
+		calls = append(calls, map[string]any{
+			"name":        call.Name,
+			"input":       call.Input,
+			"summary":     call.Summary,
+			"results":     call.Results,
+			"duration_ms": call.Duration.Milliseconds(),
+		})
+	}
+	_, _ = s.sessions.AddEvent(ctx, report.SessionID, "tool_loop", report.Summary, map[string]any{
+		"goal":     report.Goal,
+		"used_ai":  report.UsedAI,
+		"warnings": report.Warnings,
+		"calls":    calls,
+	})
+}
+
+func (s *Service) recordApprovalEvent(ctx context.Context, sessionID int64, eventType string, request ApprovalRequest, decision ApprovalDecision) {
+	if s.sessions == nil || sessionID == 0 {
+		return
+	}
+	_, _ = s.sessions.AddEvent(ctx, sessionID, eventType, request.Step.Command, map[string]any{
+		"step":              request.StepIndex,
+		"command":           request.Step.Command,
+		"risk":              request.Assessment.Risk,
+		"category":          request.Assessment.Category,
+		"approval_mode":     request.Assessment.ApprovalMode,
+		"requires_approval": request.Assessment.RequiresApproval,
+		"approved":          decision.Approved,
+		"reason":            decision.Reason,
+		"reasons":           request.Assessment.Reasons,
+		"matched_pattern":   request.Assessment.MatchedPattern,
+	})
+}
+
 func (s *Service) ExecutePlan(ctx context.Context, plan Plan, selection RunSelection) (RunResult, error) {
 	if len(plan.Steps) == 0 {
 		return RunResult{Plan: plan}, fmt.Errorf("plan has no steps")
@@ -336,10 +496,42 @@ func (s *Service) ExecutePlan(ctx context.Context, plan Plan, selection RunSelec
 
 	result := RunResult{Plan: plan}
 	failed := false
+	policy := NormalizeApprovalPolicy(selection.Approval)
 	for _, indexed := range steps {
 		step := indexed.Step
 		if !step.Runnable {
 			return result, fmt.Errorf("selected step %d is not runnable: %s", indexed.Index+1, step.Command)
+		}
+		assessment := AssessCommand(step.Command, policy)
+		step.Risk = assessment.Risk
+		request := ApprovalRequest{
+			StepIndex:  indexed.Index + 1,
+			Step:       step,
+			Assessment: assessment,
+		}
+		if assessment.Denied {
+			decision := ApprovalDecision{Approved: false, Reason: "Denied by policy."}
+			s.recordApprovalEvent(ctx, sessionID, "command_blocked", request, decision)
+			return result, fmt.Errorf("%w: %s matched %q", ErrCommandDeniedPolicy, step.Command, assessment.MatchedPattern)
+		}
+		if assessment.RequiresApproval {
+			if selection.Approver == nil {
+				s.recordApprovalEvent(ctx, sessionID, "approval_required", request, ApprovalDecision{Approved: false, Reason: "No approval handler was available."})
+				return result, fmt.Errorf("%w: %s is %s risk", ErrApprovalRequired, step.Command, assessment.Risk)
+			}
+			decision, err := selection.Approver(ctx, request)
+			if err != nil {
+				s.recordApprovalEvent(ctx, sessionID, "approval_error", request, ApprovalDecision{Approved: false, Reason: err.Error()})
+				return result, err
+			}
+			if !decision.Approved {
+				if decision.Reason == "" {
+					decision.Reason = "Denied by operator."
+				}
+				s.recordApprovalEvent(ctx, sessionID, "approval_denied", request, decision)
+				return result, fmt.Errorf("%w: %s", ErrApprovalDenied, step.Command)
+			}
+			s.recordApprovalEvent(ctx, sessionID, "approval_granted", request, decision)
 		}
 
 		execResult, execErr := s.runner.RunCaptured(ctx, step.Command, platform.ExecutionOptions{
@@ -714,6 +906,7 @@ func (s *Service) validateStep(ctx context.Context, step *Step) []string {
 		step.Runnable = false
 		return []string{fmt.Sprintf("Command requires manual input before it can run: %s", step.Command)}
 	}
+	step.Risk = maxRisk(step.Risk, riskForCommand(step.Command))
 
 	tokens := strings.Fields(step.Command)
 	if len(tokens) == 0 {
@@ -742,6 +935,36 @@ func (s *Service) validateStep(ctx context.Context, step *Step) []string {
 		return []string{fmt.Sprintf("Planner suggested %q, but it is not available locally. Closest installed command: %q", name, suggestion)}
 	}
 	return []string{fmt.Sprintf("Planner suggested %q, but it is not available in the current shell.", name)}
+}
+
+func (s *Service) inspectPlanCommands(ctx context.Context, plan Plan) []string {
+	results := make([]string, 0, len(plan.Steps))
+	seen := make(map[string]struct{})
+	for _, step := range plan.Steps {
+		name := firstToken(step.Command)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		inspection, err := s.inspector.Inspect(ctx, name)
+		if err != nil {
+			if s.hasExactCandidate(ctx, name) {
+				results = append(results, fmt.Sprintf("%s: accepted from shell candidate list", name))
+				continue
+			}
+			results = append(results, fmt.Sprintf("%s: unavailable (%v)", name, err))
+			continue
+		}
+		results = append(results, fmt.Sprintf("%s: %s in %s", inspection.Name, inspection.Kind, inspection.Shell))
+	}
+	if len(results) == 0 {
+		return []string{"No executable command names were available to inspect."}
+	}
+	return results
 }
 
 func (s *Service) closestCandidate(ctx context.Context, name string) string {
@@ -1094,22 +1317,6 @@ func normalizeConfidence(value string) string {
 	}
 }
 
-func riskForCommand(command string) string {
-	lower := strings.ToLower(strings.TrimSpace(command))
-	switch {
-	case lower == "":
-		return "medium"
-	case strings.Contains(lower, "rm "), strings.Contains(lower, "remove-item"), strings.Contains(lower, "del "), strings.Contains(lower, "drop "), strings.Contains(lower, "truncate "):
-		return "high"
-	case strings.Contains(lower, "git reset --hard"), strings.Contains(lower, "docker system prune"), strings.Contains(lower, "format "):
-		return "high"
-	case strings.Contains(lower, "git push"), strings.Contains(lower, "kubectl delete"), strings.Contains(lower, "docker compose down"):
-		return "medium"
-	default:
-		return "low"
-	}
-}
-
 func statusFromExecution(result platform.ExecutionResult, err error) string {
 	switch {
 	case err == nil:
@@ -1227,6 +1434,49 @@ func planStepsPayload(steps []Step) []map[string]any {
 			"risk":     step.Risk,
 			"runnable": step.Runnable,
 		})
+	}
+	return items
+}
+
+func suggestionToolResults(items []suggestapp.Suggestion) []string {
+	results := make([]string, 0, len(items))
+	for index, item := range items {
+		if index >= 5 {
+			break
+		}
+		results = append(results, fmt.Sprintf("[%s] %s - %s", item.Type, item.Command, firstNonEmpty(item.Reason, item.Detail)))
+	}
+	if len(results) == 0 {
+		return []string{"No matching aliases, snippets, or history commands were found."}
+	}
+	return results
+}
+
+func planToolResults(plan Plan) []string {
+	results := make([]string, 0, len(plan.Steps)+1)
+	results = append(results, fmt.Sprintf("mode=%s shell=%s cwd=%s ai=%v", plan.Mode, plan.Shell, plan.CWD, plan.UsedAI))
+	for index, step := range plan.Steps {
+		results = append(results, fmt.Sprintf("%d. %s [%s/%s] %s", index+1, step.Command, step.Source, step.Risk, step.Reason))
+	}
+	return results
+}
+
+func riskToolResults(plan Plan) []string {
+	results := make([]string, 0, len(plan.Steps))
+	for index, step := range plan.Steps {
+		assessment := AssessCommand(step.Command, DefaultApprovalPolicy())
+		results = append(results, fmt.Sprintf("%d. %s -> risk=%s category=%s approval_required=%v", index+1, step.Command, assessment.Risk, assessment.Category, assessment.RequiresApproval))
+	}
+	if len(results) == 0 {
+		return []string{"No planned commands were available for risk assessment."}
+	}
+	return results
+}
+
+func compactToolResults(values []string) []string {
+	items := dedupeStrings(values)
+	if len(items) > 8 {
+		return items[:8]
 	}
 	return items
 }

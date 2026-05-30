@@ -37,9 +37,11 @@ and trigger repair plans without leaving the terminal.
 func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 	out := cmd.OutOrStdout()
 	in := cmd.InOrStdin()
+	approvalMode := agentapp.NormalizeApprovalMode(app.Config.Agent.ApprovalMode)
 	fmt.Fprintln(out, app.Renderer.Card("NeoAssist TUI", app.Renderer.Bullets([]string{
-		"Commands: list, open <id>, resume <id>, search <query>, exec <command>, diff [path], review [path], patch-check <path>, patch-apply <path>, fix <run-id>, rerun <run-id>, fork <id>, export <id> <path>, help, quit",
+		"Commands: list, open <id>, resume <id>, search <query>, tools <goal>, agent <goal>, exec <command>, mode <approval>, diff [path], review [path], patch-check <path>, patch-apply <path>, fix <run-id>, rerun <run-id>, fork <id>, export <id> <path>, help, quit",
 		"Active session: " + formatActiveSession(activeSession),
+		"Approval mode: " + approvalMode,
 	})))
 	if activeSession > 0 {
 		if err := renderSessionByID(app, cmd, activeSession); err != nil {
@@ -62,7 +64,19 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 		case "quit", "exit":
 			return nil
 		case "help", "?":
-			renderTUIHelp(app, cmd, activeSession)
+			renderTUIHelp(app, cmd, activeSession, approvalMode)
+		case "mode":
+			nextMode := agentapp.NormalizeApprovalMode(rest)
+			if strings.TrimSpace(rest) == "" {
+				fmt.Fprintln(out, app.Renderer.Card("Approval mode", approvalMode))
+				continue
+			}
+			if nextMode != strings.ToLower(strings.TrimSpace(rest)) {
+				fmt.Fprintln(out, app.Renderer.Error("approval mode must be manual, safe-auto, or full-auto"))
+				continue
+			}
+			approvalMode = nextMode
+			fmt.Fprintln(out, app.Renderer.Success("Approval mode set to "+approvalMode+"."))
 		case "list":
 			if err := renderSessionList(app, cmd, 12); err != nil {
 				return err
@@ -128,7 +142,29 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 				fmt.Fprintln(out, app.Renderer.Error("exec command is required"))
 				continue
 			}
-			sessionID, err := executeTUICommand(app, cmd, activeSession, rest)
+			sessionID, err := executeTUICommand(app, cmd, activeSession, rest, scanner, approvalMode)
+			if err != nil {
+				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
+				continue
+			}
+			activeSession = sessionID
+		case "agent":
+			if strings.TrimSpace(rest) == "" {
+				fmt.Fprintln(out, app.Renderer.Error("agent goal is required"))
+				continue
+			}
+			sessionID, err := executeTUIAgentGoal(app, cmd, activeSession, rest, scanner, approvalMode)
+			if err != nil {
+				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
+				continue
+			}
+			activeSession = sessionID
+		case "tools", "tool-loop":
+			if strings.TrimSpace(rest) == "" {
+				renderAgentTools(app, cmd)
+				continue
+			}
+			sessionID, err := executeTUIToolLoop(app, cmd, activeSession, rest)
 			if err != nil {
 				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
 				continue
@@ -169,7 +205,7 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
 				continue
 			}
-			sessionID, err := rerunAgentRun(app, cmd, id, activeSession)
+			sessionID, err := rerunAgentRun(app, cmd, id, activeSession, scanner, approvalMode)
 			if err != nil {
 				fmt.Fprintln(out, app.Renderer.Error(err.Error()))
 				continue
@@ -185,13 +221,16 @@ func runTUI(app *bootstrap.App, cmd *cobra.Command, activeSession int64) error {
 	return nil
 }
 
-func renderTUIHelp(app *bootstrap.App, cmd *cobra.Command, activeSession int64) {
+func renderTUIHelp(app *bootstrap.App, cmd *cobra.Command, activeSession int64, approvalMode string) {
 	fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Card("TUI commands", app.Renderer.Bullets([]string{
 		"list: show recent sessions",
 		"open <id>: select a session and show its timeline",
 		"resume <id>: mark a session active and append a resume event",
 		"search <query>: search session titles, objectives, and event payloads",
+		"tools [goal]: list internal tools or run the tool loop for a goal",
+		"agent <goal>: plan and execute a goal with safe approval checks",
 		"exec <command>: run a direct command inside the active session",
+		"mode <manual|safe-auto|full-auto>: switch approval behavior for this TUI session",
 		"diff [path]: show a git diff for the workspace or a file",
 		"review [path]: review workspace changes for common risks",
 		"patch-check <path>: validate a unified diff file",
@@ -202,6 +241,7 @@ func renderTUIHelp(app *bootstrap.App, cmd *cobra.Command, activeSession int64) 
 		"export <id> <path>: write a JSON session export",
 		"quit: leave the console",
 		"Active session: " + formatActiveSession(activeSession),
+		"Approval mode: " + approvalMode,
 	})))
 }
 
@@ -265,7 +305,7 @@ func renderSessionByID(app *bootstrap.App, cmd *cobra.Command, id int64) error {
 	return nil
 }
 
-func executeTUICommand(app *bootstrap.App, cmd *cobra.Command, activeSession int64, commandText string) (int64, error) {
+func executeTUICommand(app *bootstrap.App, cmd *cobra.Command, activeSession int64, commandText string, scanner *bufio.Scanner, approvalMode string) (int64, error) {
 	session, plan, err := app.AgentService.Start(context.Background(), commandText, agentapp.PlanOptions{
 		SessionID:    activeSession,
 		ForceCommand: true,
@@ -276,6 +316,8 @@ func executeTUICommand(app *bootstrap.App, cmd *cobra.Command, activeSession int
 	renderAgentPlan(app, cmd, "TUI command plan", plan)
 	result, err := app.AgentService.ExecutePlan(context.Background(), plan, agentapp.RunSelection{
 		SessionID: session.ID,
+		Approval:  tuiApprovalPolicy(app, approvalMode),
+		Approver:  tuiApprovalHandler(app, cmd, scanner, approvalMode),
 		Stdout:    cmd.OutOrStdout(),
 		Stderr:    cmd.ErrOrStderr(),
 	})
@@ -283,7 +325,39 @@ func executeTUICommand(app *bootstrap.App, cmd *cobra.Command, activeSession int
 	return session.ID, err
 }
 
-func rerunAgentRun(app *bootstrap.App, cmd *cobra.Command, runID int64, activeSession int64) (int64, error) {
+func executeTUIAgentGoal(app *bootstrap.App, cmd *cobra.Command, activeSession int64, goal string, scanner *bufio.Scanner, approvalMode string) (int64, error) {
+	session, plan, err := app.AgentService.Start(context.Background(), goal, agentapp.PlanOptions{
+		SessionID: activeSession,
+	})
+	if err != nil {
+		return 0, err
+	}
+	renderAgentPlan(app, cmd, "TUI agent plan", plan)
+	result, err := app.AgentService.ExecutePlan(context.Background(), plan, agentapp.RunSelection{
+		SessionID: session.ID,
+		RunAll:    true,
+		Approval:  tuiApprovalPolicy(app, approvalMode),
+		Approver:  tuiApprovalHandler(app, cmd, scanner, approvalMode),
+		Stdout:    cmd.OutOrStdout(),
+		Stderr:    cmd.ErrOrStderr(),
+	})
+	renderExecutedSteps(app, cmd, result)
+	return session.ID, err
+}
+
+func executeTUIToolLoop(app *bootstrap.App, cmd *cobra.Command, activeSession int64, goal string) (int64, error) {
+	report, err := app.AgentService.ToolLoop(context.Background(), goal, agentapp.ToolLoopOptions{
+		SessionID:    activeSession,
+		MaxToolCalls: 6,
+	})
+	if err != nil {
+		return 0, err
+	}
+	renderToolLoopReport(app, cmd, report)
+	return report.SessionID, nil
+}
+
+func rerunAgentRun(app *bootstrap.App, cmd *cobra.Command, runID int64, activeSession int64, scanner *bufio.Scanner, approvalMode string) (int64, error) {
 	run, err := app.AgentService.GetRun(context.Background(), runID)
 	if err != nil {
 		return 0, err
@@ -304,11 +378,43 @@ func rerunAgentRun(app *bootstrap.App, cmd *cobra.Command, runID int64, activeSe
 	result, err := app.AgentService.ExecutePlan(context.Background(), plan, agentapp.RunSelection{
 		SessionID:        session.ID,
 		WorkingDirectory: run.CWD,
+		Approval:         tuiApprovalPolicy(app, approvalMode),
+		Approver:         tuiApprovalHandler(app, cmd, scanner, approvalMode),
 		Stdout:           cmd.OutOrStdout(),
 		Stderr:           cmd.ErrOrStderr(),
 	})
 	renderExecutedSteps(app, cmd, result)
 	return session.ID, err
+}
+
+func tuiApprovalPolicy(app *bootstrap.App, mode string) agentapp.ApprovalPolicy {
+	return agentapp.NormalizeApprovalPolicy(agentapp.ApprovalPolicy{
+		Mode:          agentapp.NormalizeApprovalMode(mode),
+		AllowPatterns: app.Config.Agent.AllowPatterns,
+		DenyPatterns:  app.Config.Agent.DenyPatterns,
+	})
+}
+
+func tuiApprovalHandler(app *bootstrap.App, cmd *cobra.Command, scanner *bufio.Scanner, mode string) agentapp.Approver {
+	if agentapp.NormalizeApprovalMode(mode) == agentapp.ApprovalFullAuto {
+		return nil
+	}
+	return func(ctx context.Context, request agentapp.ApprovalRequest) (agentapp.ApprovalDecision, error) {
+		_ = ctx
+		renderCommandAssessment(app, cmd, request.Assessment)
+		fmt.Fprintf(cmd.OutOrStdout(), "Approve step %d? Type yes to run: ", request.StepIndex)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return agentapp.ApprovalDecision{}, fmt.Errorf("read approval: %w", err)
+			}
+			return agentapp.ApprovalDecision{Approved: false, Reason: "No approval input was provided."}, nil
+		}
+		answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		if answer == "yes" || answer == "y" || answer == "run" || answer == "approve" {
+			return agentapp.ApprovalDecision{Approved: true, Reason: "Approved from TUI."}, nil
+		}
+		return agentapp.ApprovalDecision{Approved: false, Reason: "Denied from TUI."}, nil
+	}
 }
 
 func exportSessionToPath(app *bootstrap.App, id int64, path string) error {
