@@ -247,11 +247,27 @@ Binaries are saved to `bin/` with names like `neoassist-linux-amd64`. Run `go bu
 Tag and push to trigger the [release workflow](.github/workflows/release.yml):
 
 ```bash
-git tag v0.1.0
+git tag vx.x.x          # e.g. v1.2.3, v0.1.0-beta
 git push --tags
 ```
 
-The workflow builds 6 binaries (Windows, Linux, macOS × amd64, arm64), generates a changelog from commit history, creates a GitHub Release with checksums, and attaches all assets automatically.
+The workflow:
+
+1. **Prepares metadata** — fetches version from `.version` (with GitHub raw + local + tag fallbacks), resolves commit SHA and pre-release flag
+2. **Builds 6 binaries** in parallel (fail-fast disabled):
+   | Platform | Binary |
+   |---|---|
+   | Windows AMD64 | `neoassist-windows-amd64.exe` |
+   | Windows ARM64 | `neoassist-windows-arm64.exe` |
+   | Linux AMD64 | `neoassist-linux-amd64` |
+   | Linux ARM64 | `neoassist-linux-arm64` |
+   | macOS Intel | `neoassist-darwin-amd64` |
+   | macOS Silicon | `neoassist-darwin-arm64` |
+3. **Generates changelog** — groups commits by `feat:`, `fix:`, `perf:`, `docs:`, and other
+4. **Publishes GitHub Release** with all binaries + SHA-256 checksums
+5. **Notifies on failure** via job summary (Slack optional)
+
+The version injected via `-ldflags` populates `main.Version`, `main.Commit`, `main.PublisherName`, and `main.PublisherEmail`, which are forwarded to `internal/version` for the banner and CLI output.
 
 ## Development
 

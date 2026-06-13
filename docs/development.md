@@ -108,21 +108,49 @@ The `.version` file in the repo root is the single source of truth. Build script
 
 ## Release Workflow
 
-Tag and push to trigger the release:
+Tag and push to trigger the [release workflow](../.github/workflows/release.yml):
 
 ```bash
-git tag v0.1.0
+git tag vx.x.x        # e.g. v1.2.3, v0.1.0-beta
 git push --tags
 ```
 
-The [release workflow](../.github/workflows/release.yml) automatically:
-1. Fetches the version from `.version` (GitHub raw or local fallback)
-2. Builds 6 binaries: Windows, Linux, macOS × amd64, arm64
-3. Generates SHA-256 checksums for each binary
-4. Creates a changelog grouped by feat/fix/perf/docs
-5. Publishes a GitHub Release with all assets attached
+The workflow runs 5 sequential jobs:
 
-Build locally with:
+### 1. Prepare (`prepare`)
+- Fetches `.version` from GitHub raw URL (falls back to local `.version`, then git tag)
+- Extracts version, commit SHA (8 chars), and pre-release flag (dash in tag → `true`)
+- Outputs metadata for downstream jobs
+
+### 2. Build (`build` — 6 parallel matrix)
+Fail-fast is disabled so one platform failure doesn't cancel others:
+
+| OS / Arch | Runner | Notes |
+|---|---|---|
+| `windows/amd64` | `windows-latest` | Machine type 9 |
+| `windows/arm64` | `windows-latest` | Machine type 12 |
+| `linux/amd64` | `ubuntu-latest` | |
+| `linux/arm64` | `ubuntu-latest` | Cross-compiled with `aarch64-linux-gnu-gcc` |
+| `darwin/amd64` | `macos-latest` | Intel runner |
+| `darwin/arm64` | `macos-latest` | Native Apple Silicon |
+
+LDFLAGS injected: `-X main.Version`, `-X main.Commit`, `-X main.PublisherName`, `-X main.PublisherEmail`. Each binary gets a `.sha256` checksum file.
+
+### 3. Changelog (`changelog`)
+- Gets the previous tag with `git tag --sort=-creatordate`
+- Groups commits: `feat:` → ✨ New Features, `fix:` → 🐛 Bug Fixes, `perf:` → ⚡ Performance, `docs:` → 📖 Documentation, everything else → 🔧 Other Changes
+- Outputs formatted release body with binary download table and checksum instructions
+
+### 4. Publish (`release`)
+- Downloads all artifacts via `actions/download-artifact@v4`
+- Publishes GitHub Release via `softprops/action-gh-release@v2`
+- Attaches all binaries + checksums, marks pre-release if tag contains `-`
+
+### 5. Notify on Failure (`notify-on-failure`)
+- Runs only if `failure()` (any upstream job failed)
+- Writes failure summary to job summary
+
+### Build Locally
 
 ```bash
 ./build.sh         # Linux / macOS
