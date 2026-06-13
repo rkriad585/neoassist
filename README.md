@@ -269,9 +269,46 @@ The workflow:
 
 The version injected via `-ldflags` populates `main.Version`, `main.Commit`, `main.PublisherName`, and `main.PublisherEmail`, which are forwarded to `internal/version` for the banner and CLI output.
 
+## Docker
+
+```bash
+# Build the image
+make docker
+
+# Or manually:
+docker build -t neoassist:latest .
+
+# Run with help
+docker run --rm neoassist:latest
+
+# Run with a command
+docker run --rm neoassist:latest doctor
+
+# Run with environment variables
+docker run --rm \
+  -e NEORWC_GEMINI_KEY="your-key" \
+  -e NEOASSIST_HOME=/data \
+  -v neoassist-data:/data \
+  neoassist:latest ai status
+
+# Using docker-compose
+docker compose up --build
+```
+
+The Docker image uses a multi-stage build with a scratch final image (~15 MB).
+Configuration and AI keys are passed via environment variables.
+
 ## Development
 
 ```powershell
+# Quick commands with Makefile
+make build
+make test
+make lint
+make format
+make clean
+
+# Or manually:
 gofmt -w cmd internal providers
 go test ./...
 go build -o bin\neoassist.exe ./cmd/neoassist
@@ -284,6 +321,34 @@ Run diagnostics after local changes:
 .\bin\neoassist.exe ai status
 .\bin\neoassist.exe plugin list
 .\bin\neoassist.exe voice status
+```
+
+## Project Structure
+
+```text
+neoassist/
+├── .github/workflows/   CI/CD pipeline
+├── cmd/neoassist/        Entrypoint (main package)
+├── internal/             Application code
+│   ├── app/              Domain services
+│   ├── bootstrap/        Dependency wiring
+│   ├── cli/              Cobra command definitions
+│   ├── config/           TOML config system
+│   ├── logx/             Logging
+│   ├── platform/         OS/shell abstraction
+│   ├── storage/          SQLite repositories
+│   ├── ui/               Terminal rendering + themes
+│   └── version/          Version constants
+├── providers/            AI provider adapters
+├── docs/                 Documentation
+├── build.sh              Linux/macOS build script
+├── build.ps1             Windows build script
+├── Dockerfile            Multi-stage production image
+├── docker-compose.yml    Container orchestration
+├── Makefile              Common dev commands
+├── CMakeLists.txt        CMake integration
+├── .version              Single source of truth for version
+└── .gitattributes        Repository attributes
 ```
 
 ## Safety Notes

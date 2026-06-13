@@ -3,11 +3,15 @@
 .neoassist-home*/
 .neoassist-runtime*/
 .plugin-smoke/
+.tmp-smoke/
 bin/
 dist/
+build/
 *.exe
 *.test
 *.out
+*.old
 backup-smoke*.json
 history-smoke.txt
+neoassist
 neoassist-completion.ps1

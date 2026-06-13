@@ -11,6 +11,14 @@ NeoAssist is a Go CLI application. It builds to a single binary file — no depe
 
 ## Build From Source
 
+**Using Makefile (Linux/macOS):**
+
+```bash
+make build
+make install
+make test
+```
+
 **Windows:**
 
 ```powershell
@@ -33,6 +41,14 @@ go build -o bin/neoassist ./cmd/neoassist
 > $env:GOCACHE=(Resolve-Path .gocache).Path
 > go build -o bin\neoassist.exe ./cmd/neoassist
 > ```
+
+**Docker:**
+
+```bash
+docker build -t neoassist:latest .
+docker run --rm neoassist:latest doctor
+docker compose up --build
+```
 
 ## Automatic Install (No Go Required)
 

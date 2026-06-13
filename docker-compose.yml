@@ -1,0 +1,20 @@
+services:
+  neoassist:
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-v0.0.0}
+        COMMIT: ${COMMIT:-unknown}
+    image: neoassist:latest
+    container_name: neoassist
+    environment:
+      - NEOASSIST_HOME=/data
+      - NEORWC_GEMINI_KEY=${NEORWC_GEMINI_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    volumes:
+      - neoassist-data:/data
+    entrypoint: ["/neoassist"]
+    command: ["--help"]
+
+volumes:
+  neoassist-data:

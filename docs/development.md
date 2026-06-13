@@ -16,6 +16,19 @@ providers/                AI provider adapters (Gemini, OpenAI, Ollama)
 docs/                     user and contributor documentation
 ```
 
+## Quick Commands (Makefile)
+
+```bash
+make build        # build binary for host platform
+make test         # run all tests
+make lint         # run golangci-lint or go vet
+make format       # gofmt all Go source
+make clean        # remove build artifacts
+make install      # copy binary to ~/.local/bin
+make docker       # build Docker image
+make docker-run   # build and run container
+```
+
 ## Build And Test
 
 **Standard workflow:**
@@ -33,6 +46,16 @@ New-Item -ItemType Directory -Force .gocache | Out-Null
 $env:GOCACHE=(Resolve-Path .gocache).Path
 go test ./...
 ```
+
+**Docker:**
+
+```bash
+docker build -t neoassist:latest .
+docker run --rm neoassist:latest doctor
+docker compose up --build
+```
+
+The Docker image uses a multi-stage build producing a ~15 MB scratch image.
 
 ## Smoke Tests (Quick Verification)
 
