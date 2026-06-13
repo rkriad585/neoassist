@@ -1,6 +1,6 @@
-# NeoAssist ![Version](.version)
+# NeoAssist
 
-**Version:** `v0.596.46` — [Installation](docs/installation.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
+[Installation](docs/installation.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
 
 NeoAssist is a cross-platform Go CLI assistant for developers. It helps you remember commands, explain terminal failures, manage aliases and snippets, inspect repositories, run agentic terminal workflows, and optionally use AI providers from the terminal.
 
