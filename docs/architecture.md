@@ -1,6 +1,6 @@
 # NeoAssist Architecture
 
-**Version:** `v0.1.0`
+**Version:** `v0.596.46`
 
 Related docs: [Installation](installation.md), [Configuration](configuration.md), [Command Reference](commands.md), [Agent Workflows](agent-workflows.md), [AI Providers](ai-providers.md), and [Development](development.md).
 

@@ -1,4 +1,4 @@
-# NeoAssist Documentation (v0.1.0)
+# NeoAssist Documentation (v0.596.46)
 
 Everything you need to use, configure, and extend NeoAssist.
 
@@ -18,6 +18,20 @@ Everything you need to use, configure, and extend NeoAssist.
 - [Development](development.md): build, test, formatting, migrations, and change workflow.
 
 ## Fast Path — Try It Now
+
+**One-liner install (no Go required):**
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1 | iex
+```
+
+```bash
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.sh | sh
+```
+
+**Or build from source:**
 
 ```powershell
 # 1. Build

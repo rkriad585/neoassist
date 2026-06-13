@@ -21,7 +21,7 @@ Each plugin needs a `plugin.json` manifest:
 {
   "id": "hello.plugin",
   "name": "Hello Plugin",
-  "version": "0.1.0",
+  "version": "0.596.46",
   "description": "Prints a greeting.",
   "executable": "hello.ps1",
   "args": ["{plugin_dir}"],

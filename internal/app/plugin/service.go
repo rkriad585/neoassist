@@ -335,7 +335,7 @@ func normalizeAndValidate(manifest *Manifest) error {
 		manifest.Name = manifest.ID
 	}
 	if manifest.Version == "" {
-		manifest.Version = "0.1.0"
+		manifest.Version = "0.596.46"
 	}
 	if !pluginIDPattern.MatchString(manifest.ID) {
 		return fmt.Errorf("id must match %s", pluginIDPattern.String())

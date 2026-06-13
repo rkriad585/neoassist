@@ -1,6 +1,6 @@
 # NeoAssist ![Version](.version)
 
-**Version:** `v0.1.0` — [Installation](docs/installation.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
+**Version:** `v0.596.46` — [Installation](docs/installation.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
 
 NeoAssist is a cross-platform Go CLI assistant for developers. It helps you remember commands, explain terminal failures, manage aliases and snippets, inspect repositories, run agentic terminal workflows, and optionally use AI providers from the terminal.
 
@@ -58,6 +58,32 @@ go build -o bin/neoassist ./cmd/neoassist
 > $env:GOCACHE=(Resolve-Path .gocache).Path
 > go build -o bin\neoassist.exe ./cmd/neoassist
 > ```
+
+## Install from GitHub (No Go Required)
+
+One-liner installs the latest release binary directly:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1 | iex
+```
+
+**Linux / macOS:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.sh | sh
+```
+
+**Uninstall:**
+```powershell
+# Windows
+Invoke-RestMethod -Uri "https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1" | Invoke-Expression -ArgumentList "--selfuninstall"
+```
+```bash
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.sh | sh -s -- --selfuninstall
+```
+
+The installer auto-detects your OS and CPU, downloads the right binary from GitHub Releases, and adds it to your PATH. Safe to re-run.
 
 ## Common Usage
 

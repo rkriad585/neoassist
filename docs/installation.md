@@ -34,6 +34,37 @@ go build -o bin/neoassist ./cmd/neoassist
 > go build -o bin\neoassist.exe ./cmd/neoassist
 > ```
 
+## Automatic Install (No Go Required)
+
+Install the latest release binary with a single command:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1 | iex
+```
+
+**Linux / macOS:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.sh | sh
+```
+
+The installer:
+- Detects your OS and CPU architecture
+- Downloads the matching binary from GitHub Releases
+- Places it in `~/.config/neostore/neoassist/bin/`
+- Adds the directory to your `PATH`
+- Safe to re-run (idempotent)
+
+**Uninstall:**
+```powershell
+# Windows
+Invoke-RestMethod -Uri "https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1" | Invoke-Expression -ArgumentList "--selfuninstall"
+```
+```bash
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.sh | sh -s -- --selfuninstall
+```
+
 ## First Run — What Happens
 
 NeoAssist creates its config folder and SQLite database automatically on first launch:

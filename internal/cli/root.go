@@ -3,15 +3,24 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"neoassist/internal/bootstrap"
 	"neoassist/internal/logx"
+	"neoassist/internal/version"
 )
 
 func NewRootCmd() (*cobra.Command, func() error, error) {
-	app, err := bootstrap.New()
+	selectedConfig := preparseFlag(os.Args[1:], "config")
+	selectedTheme := preparseFlag(os.Args[1:], "theme")
+	selectedThemeMode := preparseFlag(os.Args[1:], "theme-mode")
+	app, err := bootstrap.New(bootstrap.Options{
+		ConfigPath: selectedConfig,
+		Theme:      selectedTheme,
+		ThemeMode:  selectedThemeMode,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,7 +59,7 @@ MVP commands:
   neoassist plugin list
   neoassist voice status
 `),
-		Version:       "0.1.0",
+		Version:       version.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
@@ -59,8 +68,14 @@ MVP commands:
 	}
 	var verbose bool
 	var logFile string
+	var configFile string
+	var theme string
+	var themeMode string
 	root.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "Enable verbose diagnostic logging")
 	root.PersistentFlags().StringVar(&logFile, "log-file", "", "Override the configured log file path")
+	root.PersistentFlags().StringVar(&configFile, "config", selectedConfig, "Path to the config.toml file for this invocation")
+	root.PersistentFlags().StringVar(&theme, "theme", selectedTheme, "Theme override for this invocation")
+	root.PersistentFlags().StringVar(&themeMode, "theme-mode", selectedThemeMode, "Theme mode override for this invocation: light or dark")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		level := app.Config.Log.Level
 		if override := stringsTrim(os.Getenv("NEOASSIST_LOG_LEVEL")); override != "" {
@@ -101,12 +116,27 @@ MVP commands:
 		newCodeCmd(app),
 		newDoctorCmd(app),
 		newAICmd(app),
+		newConfigCmd(app),
 		newPluginCmd(app),
 		newVoiceCmd(app),
 		newPlatformCmd(app),
 	)
 
 	return root, func() error { return app.Close() }, nil
+}
+
+func preparseFlag(args []string, name string) string {
+	long := "--" + name
+	prefix := long + "="
+	for index, arg := range args {
+		if arg == long && index+1 < len(args) {
+			return stringsTrim(args[index+1])
+		}
+		if strings.HasPrefix(arg, prefix) {
+			return stringsTrim(strings.TrimPrefix(arg, prefix))
+		}
+	}
+	return ""
 }
 
 func newUsageCmd(root *cobra.Command) *cobra.Command {
