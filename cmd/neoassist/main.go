@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"neoassist/internal/cli"
 	"neoassist/internal/version"
@@ -16,6 +17,10 @@ var (
 )
 
 func main() {
+	if containsSelfUninstall(os.Args[1:]) {
+		os.Exit(cli.SelfUninstall())
+	}
+
 	if Version != "" {
 		version.Version = Version
 	}
@@ -44,4 +49,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "neoassist error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func containsSelfUninstall(args []string) bool {
+	for _, arg := range args {
+		trimmed := strings.TrimSpace(arg)
+		if trimmed == "--selfuninstall" {
+			return true
+		}
+	}
+	return false
 }

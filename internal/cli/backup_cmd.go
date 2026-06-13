@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -41,7 +40,7 @@ func newBackupCmd(app *bootstrap.App) *cobra.Command {
 				return nil
 			}
 
-			targetPath, err := filepath.Abs(args[0])
+			targetPath, err := resolveUserOutputPath(args[0])
 			if err != nil {
 				return fmt.Errorf("resolve backup path: %w", err)
 			}

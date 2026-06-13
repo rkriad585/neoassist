@@ -88,7 +88,7 @@ func (s *Service) configCheck() Check {
 	if info, err := os.Stat(s.cfg.ConfigPath); err == nil && !info.IsDir() {
 		return Check{Name: "config", Status: StatusPass, Detail: s.cfg.ConfigPath}
 	}
-	return Check{Name: "config", Status: StatusFail, Detail: "config.json is missing or unreadable"}
+	return Check{Name: "config", Status: StatusFail, Detail: "config.toml is missing or unreadable"}
 }
 
 func (s *Service) databaseCheck() Check {
@@ -148,7 +148,7 @@ func (s *Service) themeCheck() Check {
 	if ui.HasTheme(theme) {
 		return Check{Name: "theme", Status: StatusPass, Detail: theme}
 	}
-	return Check{Name: "theme", Status: StatusWarn, Detail: "unknown theme " + theme + "; renderer falls back to neo-sunrise"}
+	return Check{Name: "theme", Status: StatusWarn, Detail: "unknown theme " + theme + "; renderer falls back to sunny_beach_day"}
 }
 
 func (s *Service) aiCheck() Check {

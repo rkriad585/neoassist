@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"neoassist/internal/bootstrap"
+	"neoassist/internal/config"
 )
 
 func stringsTrim(value string) string {
@@ -113,4 +114,19 @@ func writeFileAtomic(path string, contents []byte, mode os.FileMode) error {
 		return fmt.Errorf("move output file into place: %w", err)
 	}
 	return nil
+}
+
+func resolveUserOutputPath(path string) (string, error) {
+	path = stringsTrim(path)
+	if path == "" {
+		return "", fmt.Errorf("output path is required")
+	}
+	if filepath.IsAbs(path) || filepath.Dir(path) != "." {
+		return filepath.Abs(path)
+	}
+	dir, err := config.EnsureProjectOutputDir(config.ProjectName)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(path)), nil
 }

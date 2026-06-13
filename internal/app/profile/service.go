@@ -13,6 +13,7 @@ type Summary struct {
 	Active    bool
 	Shell     string
 	Theme     string
+	ThemeMode string
 	Database  string
 	Provider  string
 	Model     string
@@ -22,6 +23,7 @@ type Summary struct {
 type UpdateInput struct {
 	DefaultShell    string
 	Theme           string
+	ThemeMode       string
 	DatabasePath    string
 	Provider        string
 	Model           string
@@ -56,6 +58,7 @@ func (s *Service) List() []Summary {
 			Active:    name == s.cfg.ActiveProfile,
 			Shell:     profile.DefaultShell,
 			Theme:     profile.Theme,
+			ThemeMode: profile.ThemeMode,
 			Database:  profile.DatabasePath,
 			Provider:  profile.AI.Provider,
 			Model:     profile.AI.Model,
@@ -80,6 +83,7 @@ func (s *Service) Show(name string) (Summary, error) {
 		Active:    name == s.cfg.ActiveProfile,
 		Shell:     profile.DefaultShell,
 		Theme:     profile.Theme,
+		ThemeMode: profile.ThemeMode,
 		Database:  profile.DatabasePath,
 		Provider:  profile.AI.Provider,
 		Model:     profile.AI.Model,
@@ -99,6 +103,9 @@ func (s *Service) Save(name string, input UpdateInput) error {
 	}
 	if input.Theme != "" {
 		profile.Theme = input.Theme
+	}
+	if input.ThemeMode != "" {
+		profile.ThemeMode = input.ThemeMode
 	}
 	if input.DatabasePath != "" {
 		profile.DatabasePath = input.DatabasePath

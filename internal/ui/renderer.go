@@ -23,7 +23,11 @@ type Renderer struct {
 }
 
 func NewRenderer(themeName string) *Renderer {
-	theme := ResolveTheme(themeName)
+	return NewRendererWithMode(themeName, "")
+}
+
+func NewRendererWithMode(themeName, themeMode string) *Renderer {
+	theme := ResolveThemeWithMode(themeName, themeMode)
 	palette := theme.Palette
 	return &Renderer{
 		theme: theme,

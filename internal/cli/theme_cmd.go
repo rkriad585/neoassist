@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -27,9 +28,9 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 				if theme.Name == app.Renderer.Theme().Name {
 					active = "yes"
 				}
-				rows = append(rows, []string{theme.Name, active, theme.Description})
+				rows = append(rows, []string{theme.Name, theme.Mode, active, theme.Label, strings.Join(theme.Colors, " ")})
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Theme", "Active", "Description"}, rows))
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Theme", "Mode", "Active", "Label", "Colors"}, rows))
 			return nil
 		},
 	}
@@ -40,6 +41,7 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			themeName := app.Renderer.Theme().Name
+			themeMode := app.Config.ActiveThemeMode()
 			if len(args) == 1 {
 				themeName = args[0]
 			}
@@ -47,11 +49,13 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 				return fmt.Errorf("unknown theme %q", themeName)
 			}
 
-			renderer := ui.NewRenderer(themeName)
+			renderer := ui.NewRendererWithMode(themeName, themeMode)
 			theme := renderer.Theme()
 			fmt.Fprintln(cmd.OutOrStdout(), renderer.Card("Theme preview", renderer.KeyValue([][2]string{
 				{"Theme", theme.Name},
-				{"Description", theme.Description},
+				{"Label", theme.Label},
+				{"Mode", theme.Mode},
+				{"Colors", strings.Join(theme.Colors, " ")},
 				{"Profile", app.Config.ActiveProfile},
 			})))
 			fmt.Fprintln(cmd.OutOrStdout(), renderer.Section("Sample bullets"))
@@ -81,11 +85,27 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 			if err := app.ProfileService.Save(app.Config.ActiveProfile, profile.UpdateInput{Theme: args[0]}); err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Theme for profile %q set to %q. New NeoAssist invocations will use it immediately.", app.Config.ActiveProfile, args[0])))
+			app.Renderer = ui.NewRendererWithMode(app.Config.ActiveTheme(), app.Config.ActiveThemeMode())
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Theme for profile %q set to %q.", app.Config.ActiveProfile, args[0])))
 			return nil
 		},
 	}
 
-	command.AddCommand(listCmd, previewCmd, setCmd)
+	modeCmd := &cobra.Command{
+		Use:   "mode <light|dark>",
+		Short: "Set the active profile theme mode",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mode := ui.NormalizeThemeMode(args[0])
+			if err := app.ProfileService.Save(app.Config.ActiveProfile, profile.UpdateInput{ThemeMode: mode}); err != nil {
+				return err
+			}
+			app.Renderer = ui.NewRendererWithMode(app.Config.ActiveTheme(), app.Config.ActiveThemeMode())
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Theme mode for profile %q set to %q.", app.Config.ActiveProfile, mode)))
+			return nil
+		},
+	}
+
+	command.AddCommand(listCmd, previewCmd, setCmd, modeCmd)
 	return command
 }

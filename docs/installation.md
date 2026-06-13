@@ -55,9 +55,11 @@ The installer:
 - Adds the directory to your `PATH`
 - Safe to re-run (idempotent)
 
-**Uninstall:**
+**Uninstall via installer:**
+
+Re-run the installer with the uninstall flag to clean everything:
 ```powershell
-# Windows
+# Windows (PowerShell)
 Invoke-RestMethod -Uri "https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1" | Invoke-Expression -ArgumentList "--selfuninstall"
 ```
 ```bash
@@ -124,4 +126,21 @@ neoassist completion zsh > _neoassist
 
 ## Uninstall
 
-Delete the binary (`bin/neoassist.exe` or `bin/neoassist`), remove lines added to your shell profile by `shell install`, and optionally delete the config folder at `~/.config/neostore/neoassist`.
+### Quick Uninstall (Recommended)
+
+Use the built-in uninstall flag — it removes config files, deletes the binary, and gives you PATH cleanup instructions:
+
+```powershell
+.\bin\neoassist.exe --selfuninstall
+```
+
+On Unix, the binary is deleted immediately. On Windows, a temporary script handles delayed deletion of the running executable.
+
+### Manual Uninstall
+
+If the binary is already missing or broken, remove everything by hand:
+
+1. Delete the config folder at `~/.config/neostore/neoassist` (Linux/macOS) or `%USERPROFILE%\.config\neostore\neoassist` (Windows)
+2. Delete the binary (`bin/neoassist.exe` or `bin/neoassist`)
+3. Remove lines added to your shell profile by `shell install`
+4. Remove any `neostore/neoassist/bin` entries from your `PATH`

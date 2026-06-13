@@ -168,10 +168,14 @@ func newSessionCmd(app *bootstrap.App) *cobra.Command {
 				return fmt.Errorf("encode session export: %w", err)
 			}
 			if strings.TrimSpace(exportOutput) != "" {
-				if err := writeFileAtomic(exportOutput, encoded, 0o644); err != nil {
+				targetPath, err := resolveUserOutputPath(exportOutput)
+				if err != nil {
 					return err
 				}
-				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Exported session %d to %s.", id, exportOutput)))
+				if err := writeFileAtomic(targetPath, encoded, 0o644); err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Exported session %d to %s.", id, targetPath)))
 				return nil
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), string(encoded))

@@ -7,6 +7,7 @@ import (
 
 	"neoassist/internal/app/profile"
 	"neoassist/internal/bootstrap"
+	"neoassist/internal/ui"
 )
 
 func newProfileCmd(app *bootstrap.App) *cobra.Command {
@@ -30,9 +31,9 @@ func newProfileCmd(app *bootstrap.App) *cobra.Command {
 				if item.Active {
 					active = "yes"
 				}
-				rows = append(rows, []string{item.Name, active, item.Shell, item.Theme, item.Provider, item.Model, item.Database})
+				rows = append(rows, []string{item.Name, active, item.Shell, item.Theme, item.ThemeMode, item.Provider, item.Model, item.Database})
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Name", "Active", "Shell", "Theme", "Provider", "Model", "Database"}, rows))
+			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Table([]string{"Name", "Active", "Shell", "Theme", "Mode", "Provider", "Model", "Database"}, rows))
 			return nil
 		},
 	}
@@ -55,6 +56,7 @@ func newProfileCmd(app *bootstrap.App) *cobra.Command {
 				{"Active", fmt.Sprintf("%v", item.Active)},
 				{"Shell", item.Shell},
 				{"Theme", item.Theme},
+				{"Theme mode", item.ThemeMode},
 				{"Database", item.Database},
 				{"Provider", item.Provider},
 				{"Model", item.Model},
@@ -80,6 +82,7 @@ func newProfileCmd(app *bootstrap.App) *cobra.Command {
 		}
 		cmd.Flags().StringVar(&input.DefaultShell, "shell", "", "Default shell for the profile")
 		cmd.Flags().StringVar(&input.Theme, "theme", "", "Theme name")
+		cmd.Flags().StringVar(&input.ThemeMode, "theme-mode", "", "Theme mode: light or dark")
 		cmd.Flags().StringVar(&input.DatabasePath, "database", "", "SQLite database path")
 		cmd.Flags().StringVar(&input.Provider, "provider", "", "AI provider: gemini, openai, or ollama")
 		cmd.Flags().StringVar(&input.Model, "model", "", "AI model")
@@ -103,6 +106,7 @@ func newProfileCmd(app *bootstrap.App) *cobra.Command {
 			if err := app.ProfileService.Use(args[0]); err != nil {
 				return err
 			}
+			app.Renderer = ui.NewRendererWithMode(app.Config.ActiveTheme(), app.Config.ActiveThemeMode())
 			fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Active profile set to %q.", args[0])))
 			return nil
 		},

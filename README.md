@@ -83,14 +83,23 @@ curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.
 ```
 
 **Uninstall:**
+
+If you installed via the installer, re-run it with the uninstall flag:
 ```powershell
-# Windows
+# Windows (PowerShell)
 Invoke-RestMethod -Uri "https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.ps1" | Invoke-Expression -ArgumentList "--selfuninstall"
 ```
 ```bash
 # Linux / macOS
 curl -fsSL https://raw.githubusercontent.com/rkriad585/neoassist/main/installer.sh | sh -s -- --selfuninstall
 ```
+
+If you built from source, use the built-in uninstall flag directly:
+```powershell
+.\bin\neoassist.exe --selfuninstall
+```
+
+The uninstaller removes your config directory, deletes the binary, and prints PATH cleanup instructions.
 
 The installer auto-detects your OS and CPU, downloads the right binary from GitHub Releases, and adds it to your PATH. Safe to re-run.
 

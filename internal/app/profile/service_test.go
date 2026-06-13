@@ -10,7 +10,7 @@ import (
 func TestSaveAndUseProfile(t *testing.T) {
 	cfg := &config.Config{
 		BaseDir:         t.TempDir(),
-		ConfigPath:      filepath.Join(t.TempDir(), "config.json"),
+		ConfigPath:      filepath.Join(t.TempDir(), "config.toml"),
 		DefaultShell:    "powershell",
 		Theme:           "neo-sunrise",
 		DatabasePath:    filepath.Join(t.TempDir(), "neoassist.db"),

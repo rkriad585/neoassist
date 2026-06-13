@@ -108,7 +108,7 @@ func TestImportMergesDataAndConfig(t *testing.T) {
 			},
 			Log: config.LogSettings{
 				Level:    "info",
-				FilePath: filepath.Join(cfg.BaseDir, "..", "source-home", "neoassist.log"),
+				FilePath: filepath.Join(cfg.BaseDir, "..", "source-home", "history.log"),
 			},
 			Profiles: map[string]config.Profile{
 				"work": {
@@ -152,7 +152,7 @@ func TestImportMergesDataAndConfig(t *testing.T) {
 	if cfg.Plugins.Directory != filepath.Join(cfg.BaseDir, "plugins") {
 		t.Fatalf("expected plugin directory to remap into the current home, got %q", cfg.Plugins.Directory)
 	}
-	if cfg.Log.FilePath != filepath.Join(cfg.BaseDir, "neoassist.log") {
+	if cfg.Log.FilePath != filepath.Join(cfg.BaseDir, "history.log") {
 		t.Fatalf("expected log file path to remap into the current home, got %q", cfg.Log.FilePath)
 	}
 	if _, err := os.Stat(cfg.ConfigPath); err != nil {
@@ -166,7 +166,7 @@ func newTestConfig(t *testing.T) *config.Config {
 	baseDir := t.TempDir()
 	cfg := &config.Config{
 		BaseDir:         baseDir,
-		ConfigPath:      filepath.Join(baseDir, "config.json"),
+		ConfigPath:      filepath.Join(baseDir, "config.toml"),
 		DefaultShell:    "bash",
 		Theme:           "neo-sunrise",
 		DatabasePath:    filepath.Join(baseDir, "neoassist.db"),

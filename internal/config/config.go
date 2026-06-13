@@ -6,12 +6,27 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"neoassist/internal/platform"
 )
 
-const envHome = "NEOASSIST_HOME"
+const (
+	envHome              = "NEOASSIST_HOME"
+	envAIProvider        = "NEOASSIST_AI_PROVIDER"
+	envAIAPIKey          = "NEOASSIST_AI_API_KEY"
+	envAIModel           = "NEOASSIST_AI_MODEL"
+	envAIBaseURL         = "NEOASSIST_BASE_URL"
+	envAIBaseURLAlias    = "NEOASSIST_AI_BASE_URL"
+	envAISystemPrompt    = "NEOASSIST_AI_SYSTEM_PROMPT"
+	envAITemperature     = "NEOASSIST_AI_TEMPERATURE"
+	envAIMaxOutputTokens = "NEOASSIST_AI_MAX_OUTPUT_TOKENS"
+	envAITimeoutSeconds  = "NEOASSIST_AI_TIMEOUT_SECONDS"
+	envConfig            = "NEOASSIST_CONFIG"
+	configFileName       = "config.toml"
+	legacyConfigFileName = "config.json"
+)
 
 type AISettings struct {
 	Provider        string  `json:"provider"`
@@ -52,6 +67,7 @@ type AgentSettings struct {
 type Profile struct {
 	DefaultShell string     `json:"default_shell"`
 	Theme        string     `json:"theme"`
+	ThemeMode    string     `json:"theme_mode,omitempty"`
 	DatabasePath string     `json:"database_path,omitempty"`
 	AI           AISettings `json:"ai"`
 }
@@ -61,6 +77,7 @@ type Config struct {
 	ConfigPath      string             `json:"-"`
 	DefaultShell    string             `json:"default_shell"`
 	Theme           string             `json:"theme"`
+	ThemeMode       string             `json:"theme_mode"`
 	DatabasePath    string             `json:"database_path"`
 	ActiveProfile   string             `json:"active_profile"`
 	SuggestionLimit int                `json:"suggestion_limit"`
@@ -73,20 +90,42 @@ type Config struct {
 }
 
 func Load() (*Config, error) {
+	return LoadWithPath("")
+}
+
+func LoadWithPath(configPathOverride string) (*Config, error) {
 	baseDir, err := resolveBaseDir()
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(baseDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create NeoAssist home: %w", err)
+	configPathOverride = firstNonEmptyString(configPathOverride, os.Getenv(envConfig))
+	configPath := filepath.Join(baseDir, configFileName)
+	if strings.TrimSpace(configPathOverride) != "" {
+		configPath, err = filepath.Abs(filepath.Clean(configPathOverride))
+		if err != nil {
+			return nil, fmt.Errorf("resolve config path: %w", err)
+		}
+		baseDir = filepath.Dir(configPath)
 	}
-
-	configPath := filepath.Join(baseDir, "config.json")
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create NeoAssist config directory: %w", err)
+	}
 	cfg := defaultConfig(baseDir, configPath)
 
 	contents, err := os.ReadFile(configPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if migrated, migrateErr := loadLegacyConfig(filepath.Join(baseDir, legacyConfigFileName), cfg); migrateErr != nil {
+				return nil, migrateErr
+			} else if migrated {
+				cfg.BaseDir = baseDir
+				cfg.ConfigPath = configPath
+				cfg.applyDefaults()
+				if saveErr := cfg.Save(); saveErr != nil {
+					return nil, saveErr
+				}
+				return cfg, nil
+			}
 			if saveErr := cfg.Save(); saveErr != nil {
 				return nil, saveErr
 			}
@@ -95,7 +134,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	if err := json.Unmarshal(contents, cfg); err != nil {
+	if err := decodeConfigTOML(contents, cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
@@ -114,7 +153,7 @@ func (c *Config) Save() error {
 		return fmt.Errorf("ensure config directory: %w", err)
 	}
 
-	serialized, err := json.MarshalIndent(c, "", "  ")
+	serialized, err := encodeConfigTOML(c)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
@@ -146,13 +185,20 @@ func (c *Config) ActiveTheme() string {
 	return c.Theme
 }
 
+func (c *Config) ActiveThemeMode() string {
+	if profile, ok := c.Profiles[c.ActiveProfile]; ok && profile.ThemeMode != "" {
+		return profile.ThemeMode
+	}
+	return c.ThemeMode
+}
+
 func (c *Config) RefreshDefaults() {
 	c.applyDefaults()
 }
 
 func (c *Config) ActiveAI() AISettings {
 	profile := c.ActiveProfileConfig()
-	return mergeAISettings(c.AI, profile.AI)
+	return applyAIEnvironmentOverrides(mergeAISettings(c.AI, profile.AI))
 }
 
 func (c *Config) ActiveProfileConfig() Profile {
@@ -177,7 +223,8 @@ func defaultConfig(baseDir, configPath string) *Config {
 		BaseDir:         baseDir,
 		ConfigPath:      configPath,
 		DefaultShell:    platform.DefaultShellForOS(),
-		Theme:           "neo-sunrise",
+		Theme:           "sunny_beach_day",
+		ThemeMode:       "light",
 		DatabasePath:    filepath.Join(baseDir, "neoassist.db"),
 		ActiveProfile:   "default",
 		SuggestionLimit: 8,
@@ -189,7 +236,8 @@ func defaultConfig(baseDir, configPath string) *Config {
 		Profiles: map[string]Profile{
 			"default": {
 				DefaultShell: platform.DefaultShellForOS(),
-				Theme:        "neo-sunrise",
+				Theme:        "sunny_beach_day",
+				ThemeMode:    "light",
 				AI:           defaultAI,
 			},
 		},
@@ -201,7 +249,11 @@ func (c *Config) applyDefaults() {
 		c.DefaultShell = platform.DefaultShellForOS()
 	}
 	if c.Theme == "" {
-		c.Theme = "neo-sunrise"
+		c.Theme = "sunny_beach_day"
+	}
+	c.ThemeMode = normalizeThemeMode(c.ThemeMode)
+	if c.Theme == "neo-sunrise" {
+		c.Theme = "sunny_beach_day"
 	}
 	if c.DatabasePath == "" {
 		c.DatabasePath = filepath.Join(c.BaseDir, "neoassist.db")
@@ -228,14 +280,23 @@ func (c *Config) applyDefaults() {
 
 func resolveBaseDir() (string, error) {
 	if override := os.Getenv(envHome); override != "" {
-		return override, nil
+		return filepath.Clean(override), nil
 	}
+	return EnsureProjectConfigDir(ProjectName)
+}
 
-	homeDir, err := os.UserHomeDir()
+func loadLegacyConfig(path string, cfg *Config) (bool, error) {
+	contents, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("find user home: %w", err)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("read legacy config: %w", err)
 	}
-	return filepath.Join(homeDir, ".neoassist"), nil
+	if err := json.Unmarshal(contents, cfg); err != nil {
+		return false, fmt.Errorf("parse legacy config: %w", err)
+	}
+	return true, nil
 }
 
 func (c *Config) applyProfileDefaults(profile Profile) Profile {
@@ -245,11 +306,26 @@ func (c *Config) applyProfileDefaults(profile Profile) Profile {
 	if profile.Theme == "" {
 		profile.Theme = c.Theme
 	}
+	profile.ThemeMode = normalizeThemeMode(firstNonEmptyString(profile.ThemeMode, c.ThemeMode))
+	if profile.Theme == "neo-sunrise" {
+		profile.Theme = "sunny_beach_day"
+	}
 	if profile.DatabasePath == "" {
 		profile.DatabasePath = c.DatabasePath
 	}
 	profile.AI = mergeAISettings(c.AI, profile.AI)
 	return profile
+}
+
+func normalizeThemeMode(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "dark":
+		return "dark"
+	case "light", "":
+		return "light"
+	default:
+		return "light"
+	}
 }
 
 func mergeAISettings(base, override AISettings) AISettings {
@@ -342,14 +418,78 @@ func normalizeAISettings(settings AISettings) AISettings {
 	return settings
 }
 
+func applyAIEnvironmentOverrides(settings AISettings) AISettings {
+	settings = normalizeAISettings(settings)
+	if provider := strings.ToLower(strings.TrimSpace(os.Getenv(envAIProvider))); provider != "" {
+		settings = defaultAISettings(provider)
+	}
+	if model := strings.TrimSpace(os.Getenv(envAIModel)); model != "" {
+		settings.Model = model
+	}
+	if baseURL := firstNonEmptyEnv(envAIBaseURL, envAIBaseURLAlias); baseURL != "" {
+		settings.BaseURL = baseURL
+	}
+	if _, ok := os.LookupEnv(envAIAPIKey); ok && strings.TrimSpace(os.Getenv(envAIAPIKey)) != "" {
+		settings.APIKeyEnv = envAIAPIKey
+	}
+	if systemPrompt := strings.TrimSpace(os.Getenv(envAISystemPrompt)); systemPrompt != "" {
+		settings.SystemPrompt = systemPrompt
+	}
+	if temperature := strings.TrimSpace(os.Getenv(envAITemperature)); temperature != "" {
+		if parsed, err := strconv.ParseFloat(temperature, 64); err == nil {
+			settings.Temperature = parsed
+		}
+	}
+	if maxTokens := strings.TrimSpace(os.Getenv(envAIMaxOutputTokens)); maxTokens != "" {
+		if parsed, err := strconv.Atoi(maxTokens); err == nil {
+			settings.MaxOutputTokens = parsed
+		}
+	}
+	if timeoutSeconds := strings.TrimSpace(os.Getenv(envAITimeoutSeconds)); timeoutSeconds != "" {
+		if parsed, err := strconv.Atoi(timeoutSeconds); err == nil {
+			settings.TimeoutSeconds = parsed
+		}
+	}
+	return normalizeAISettings(settings)
+}
+
+func firstNonEmptyEnv(names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
 func defaultAISettings(provider string) AISettings {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "openai-compatible":
+		return AISettings{
+			Provider:        "openai-compatible",
+			Model:           "gpt-4o-mini",
+			BaseURL:         "https://api.openai.com/v1",
+			APIKeyEnv:       envAIAPIKey,
+			SystemPrompt:    "You are NeoAssist, a pragmatic terminal assistant focused on concrete, safe developer guidance.",
+			Temperature:     0.2,
+			MaxOutputTokens: 900,
+			TimeoutSeconds:  45,
+		}
 	case "openai":
 		return AISettings{
 			Provider:        "openai",
 			Model:           "gpt-5.2",
 			BaseURL:         "https://api.openai.com/v1",
-			APIKeyEnv:       "OPENAI_API_KEY",
+			APIKeyEnv:       envAIAPIKey,
 			SystemPrompt:    "You are NeoAssist, a pragmatic terminal assistant focused on concrete, safe developer guidance.",
 			Temperature:     0.2,
 			MaxOutputTokens: 900,
@@ -370,7 +510,7 @@ func defaultAISettings(provider string) AISettings {
 			Provider:        "gemini",
 			Model:           "gemini-2.5-flash",
 			BaseURL:         "https://generativelanguage.googleapis.com/v1beta",
-			APIKeyEnv:       "NEORWC_GEMINI_KEY",
+			APIKeyEnv:       envAIAPIKey,
 			SystemPrompt:    "You are NeoAssist, a pragmatic terminal assistant focused on concrete, safe developer guidance.",
 			Temperature:     0.2,
 			MaxOutputTokens: 900,
@@ -421,7 +561,7 @@ func normalizeVoiceSettings(settings VoiceSettings) VoiceSettings {
 func defaultLogSettings(baseDir string) LogSettings {
 	return LogSettings{
 		Level:    "off",
-		FilePath: filepath.Join(baseDir, "neoassist.log"),
+		FilePath: filepath.Join(baseDir, "history.log"),
 	}
 }
 

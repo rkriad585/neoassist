@@ -54,11 +54,32 @@ type App struct {
 	VoiceService   *voice.Service
 }
 
-func New() (*App, error) {
-	cfg, err := config.Load()
+type Options struct {
+	ConfigPath string
+	Theme      string
+	ThemeMode  string
+}
+
+func New(options Options) (*App, error) {
+	cfg, err := config.LoadWithPath(options.ConfigPath)
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(options.Theme) != "" {
+		cfg.Theme = strings.TrimSpace(options.Theme)
+		cfg.Profiles[cfg.ActiveProfile] = cfg.ActiveProfileConfig()
+		profile := cfg.Profiles[cfg.ActiveProfile]
+		profile.Theme = cfg.Theme
+		cfg.Profiles[cfg.ActiveProfile] = profile
+	}
+	if strings.TrimSpace(options.ThemeMode) != "" {
+		cfg.ThemeMode = strings.TrimSpace(options.ThemeMode)
+		cfg.Profiles[cfg.ActiveProfile] = cfg.ActiveProfileConfig()
+		profile := cfg.Profiles[cfg.ActiveProfile]
+		profile.ThemeMode = cfg.ThemeMode
+		cfg.Profiles[cfg.ActiveProfile] = profile
+	}
+	cfg.RefreshDefaults()
 	logLevel := cfg.Log.Level
 	if override := strings.TrimSpace(os.Getenv("NEOASSIST_LOG_LEVEL")); override != "" {
 		logLevel = override
@@ -76,7 +97,7 @@ func New() (*App, error) {
 		return nil, err
 	}
 
-	renderer := ui.NewRenderer(cfg.ActiveTheme())
+	renderer := ui.NewRendererWithMode(cfg.ActiveTheme(), cfg.ActiveThemeMode())
 	info := platform.Detect(cfg.Shell(), cfg.BaseDir, cfg.ConfigPath, cfg.ActiveDatabase())
 	runner := platform.NewShellRunner(cfg.Shell())
 	historyRepository := sqlite.NewHistoryRepository(store.DB())

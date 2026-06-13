@@ -30,6 +30,7 @@ type ConfigSnapshot struct {
 	BaseDir         string                    `json:"base_dir,omitempty"`
 	DefaultShell    string                    `json:"default_shell"`
 	Theme           string                    `json:"theme"`
+	ThemeMode       string                    `json:"theme_mode"`
 	DatabasePath    string                    `json:"database_path"`
 	ActiveProfile   string                    `json:"active_profile"`
 	SuggestionLimit int                       `json:"suggestion_limit"`
@@ -109,6 +110,7 @@ func (s *Service) Export(ctx context.Context) (Archive, error) {
 			BaseDir:         s.cfg.BaseDir,
 			DefaultShell:    s.cfg.DefaultShell,
 			Theme:           s.cfg.Theme,
+			ThemeMode:       s.cfg.ThemeMode,
 			DatabasePath:    s.cfg.DatabasePath,
 			ActiveProfile:   s.cfg.ActiveProfile,
 			SuggestionLimit: s.cfg.SuggestionLimit,
@@ -193,6 +195,7 @@ func ReadArchive(path string) (Archive, error) {
 func (s *Service) applyConfigSnapshot(snapshot ConfigSnapshot) error {
 	s.cfg.DefaultShell = snapshot.DefaultShell
 	s.cfg.Theme = snapshot.Theme
+	s.cfg.ThemeMode = snapshot.ThemeMode
 	if snapshot.DatabasePath != "" {
 		s.cfg.DatabasePath = remapImportedPath(snapshot.BaseDir, s.cfg.BaseDir, snapshot.DatabasePath)
 	}

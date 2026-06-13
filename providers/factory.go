@@ -11,6 +11,8 @@ func New(settings Settings) (Provider, error) {
 		return NewGemini(settings)
 	case "openai":
 		return NewOpenAI(settings)
+	case "openai-compatible":
+		return NewOpenAICompatible(settings)
 	case "ollama":
 		return NewOllama(settings)
 	default:

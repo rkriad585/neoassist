@@ -54,7 +54,7 @@ func (s *Service) Status() Status {
 func (s *Service) Transcribe(ctx context.Context, request Request) (Transcript, error) {
 	command := strings.TrimSpace(s.settings.TranscriberCommand)
 	if command == "" {
-		return Transcript{}, fmt.Errorf("voice transcriber is not configured; set voice.transcriber_command in config.json")
+		return Transcript{}, fmt.Errorf("voice transcriber is not configured; set voice.transcriber_command in config.toml")
 	}
 
 	inputPath := strings.TrimSpace(request.InputPath)

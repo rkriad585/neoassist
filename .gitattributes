@@ -1,0 +1,43 @@
+# Auto-detect text files, normalize to LF
+* text=auto eol=lf
+
+# Go source
+*.go text diff=golang
+
+# Shell scripts
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Makefile
+Makefile text eol=lf
+makefile text eol=lf
+
+# Config files
+*.toml text
+*.yaml text
+*.yml text
+*.json text
+
+# Docs
+*.md text diff=markdown
+*.txt text
+
+# Git
+.gitattributes text
+.gitignore text
+
+# Binary / generated - linguist overrides
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.tar.gz binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.svg text
+
+# Generated code markers
+go.sum linguist-generated=true

@@ -21,6 +21,7 @@ func newPlatformCmd(app *bootstrap.App) *cobra.Command {
 				{"Config", app.Platform.ConfigPath},
 				{"Database", app.Platform.Database},
 				{"Theme", app.Config.ActiveTheme()},
+				{"Theme mode", app.Config.ActiveThemeMode()},
 				{"Log level", app.Config.Log.Level},
 				{"Log file", app.Config.Log.FilePath},
 				{"Plugins", app.Config.Plugins.Directory},

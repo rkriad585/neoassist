@@ -127,11 +127,42 @@ func (s *Service) provider() (providers.Provider, error) {
 }
 
 func (s *Service) lookupAPIKey() (string, bool) {
-	if strings.TrimSpace(s.settings.APIKeyEnv) == "" {
-		return "", false
+	for _, name := range apiKeyEnvCandidates(s.settings.Provider, s.settings.APIKeyEnv) {
+		value, ok := os.LookupEnv(name)
+		if ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value), true
+		}
 	}
-	value, ok := os.LookupEnv(s.settings.APIKeyEnv)
-	return strings.TrimSpace(value), ok && strings.TrimSpace(value) != ""
+	return "", false
+}
+
+func apiKeyEnvCandidates(provider, configured string) []string {
+	candidates := []string{"NEOASSIST_AI_API_KEY", configured}
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "gemini":
+		candidates = append(candidates, "NEORWC_GEMINI_KEY", "GEMINI_API_KEY")
+	case "openai", "openai-compatible":
+		candidates = append(candidates, "OPENAI_API_KEY")
+	}
+	return compactEnvNames(candidates)
+}
+
+func compactEnvNames(values []string) []string {
+	items := make([]string, 0, len(values))
+	seen := make(map[string]struct{})
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		key := strings.ToUpper(value)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		items = append(items, value)
+	}
+	return items
 }
 
 func fallbackList(items []string, fallback string) string {

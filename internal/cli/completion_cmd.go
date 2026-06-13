@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -45,7 +44,7 @@ func newCompletionCmd(root *cobra.Command) *cobra.Command {
 				return nil
 			}
 
-			targetPath, err := filepath.Abs(outputPath)
+			targetPath, err := resolveUserOutputPath(outputPath)
 			if err != nil {
 				return fmt.Errorf("resolve completion path: %w", err)
 			}
