@@ -1,17 +1,17 @@
 # Installation
 
-NeoAssist is a Go CLI application. It builds to a single binary and stores local data in a NeoAssist home directory.
+NeoAssist is a Go CLI application. It builds to a single binary file — no dependencies to install.
 
 ## Requirements
 
-- Go installed and available on `PATH`.
-- Git installed for workspace diff, review, and patch workflows.
-- A terminal shell: PowerShell, CMD, Bash, Zsh, or sh.
-- Optional: API keys for Gemini or OpenAI, or a local Ollama server.
+- **Go** installed and on your `PATH`
+- **Git** (needed for code diff, review, and patch workflows)
+- A terminal: PowerShell, CMD, Bash, Zsh, or sh
+- Optional: an API key for Gemini or OpenAI, or a local Ollama server
 
 ## Build From Source
 
-Windows:
+**Windows:**
 
 ```powershell
 go build -o bin\neoassist.exe ./cmd/neoassist
@@ -19,7 +19,7 @@ go build -o bin\neoassist.exe ./cmd/neoassist
 .\bin\neoassist.exe platform
 ```
 
-Linux or macOS:
+**Linux / macOS:**
 
 ```bash
 go build -o bin/neoassist ./cmd/neoassist
@@ -27,48 +27,60 @@ go build -o bin/neoassist ./cmd/neoassist
 ./bin/neoassist platform
 ```
 
-## Windows Go Cache Tip
+> **Tip:** On restricted Windows, use a workspace-local Go cache:
+> ```powershell
+> New-Item -ItemType Directory -Force .gocache | Out-Null
+> $env:GOCACHE=(Resolve-Path .gocache).Path
+> go build -o bin\neoassist.exe ./cmd/neoassist
+> ```
 
-If your environment blocks the default Go build cache, use a local cache in the repository:
+## First Run — What Happens
 
-```powershell
-New-Item -ItemType Directory -Force .gocache | Out-Null
-$env:GOCACHE=(Resolve-Path .gocache).Path
-go test ./...
-go build -o bin\neoassist.exe ./cmd/neoassist
-```
-
-## First Run
-
-NeoAssist creates its config and SQLite database automatically:
+NeoAssist creates its config folder and SQLite database automatically on first launch:
 
 ```powershell
-.\bin\neoassist.exe doctor
-.\bin\neoassist.exe help "command not found"
-.\bin\neoassist.exe alias add gs "git status -sb"
-.\bin\neoassist.exe alias run gs
+.\bin\neoassist.exe doctor                     # check everything works
+.\bin\neoassist.exe help "command not found"    # get help with an error
+.\bin\neoassist.exe alias add gs "git status -sb"   # save a shortcut
+.\bin\neoassist.exe alias run gs                    # use your shortcut
 ```
 
-## Shell Integration
+Your config lives at:
 
-PowerShell:
+| OS | Config file |
+|---|---|
+| Windows | `%USERPROFILE%\.config\neostore\neoassist\config.toml` |
+| Linux / macOS | `$HOME/.config/neostore/neoassist/config.toml` |
+
+Check the active path anytime:
+
+```powershell
+.\bin\neoassist.exe config show
+```
+
+## Shell Integration (Optional)
+
+Make NeoAssist helpers available in every terminal:
+
+**PowerShell:**
 
 ```powershell
 .\bin\neoassist.exe shell status --shell powershell
 .\bin\neoassist.exe shell install --shell powershell
 ```
 
-Bash or Zsh:
+**Bash / Zsh:**
 
 ```bash
 neoassist shell status --shell bash
 neoassist shell install --shell bash
-neoassist shell install --shell zsh
 ```
 
-Restart the terminal after installing shell helpers.
+> Restart your terminal after installing shell helpers.
 
-## Completions
+## Command Completions (Optional)
+
+Get tab-completion for NeoAssist commands:
 
 ```powershell
 .\bin\neoassist.exe completion powershell --output neoassist-completion.ps1
@@ -81,4 +93,4 @@ neoassist completion zsh > _neoassist
 
 ## Uninstall
 
-Delete the built binary and remove shell profile lines that were added by `neoassist shell install`. Runtime data lives in the NeoAssist home directory, which defaults to `%USERPROFILE%\.neoassist` on Windows and `$HOME/.neoassist` on Linux/macOS.
+Delete the binary (`bin/neoassist.exe` or `bin/neoassist`), remove lines added to your shell profile by `shell install`, and optionally delete the config folder at `~/.config/neostore/neoassist`.

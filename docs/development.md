@@ -1,30 +1,32 @@
 # Development Guide
 
-This repository is a Go CLI project organized around thin Cobra handlers and testable application services.
+A guide for contributors who want to build, test, and extend NeoAssist.
 
-## Layout
+## Project Layout
 
 ```text
-cmd/neoassist/            main package
-internal/cli/             Cobra commands and flags
-internal/bootstrap/       dependency wiring
-internal/app/             domain services
-internal/platform/        shell, OS, and process execution
-internal/storage/sqlite/  schema and repositories
+cmd/neoassist/            main package (entrypoint)
+internal/cli/             Cobra command definitions and flags
+internal/bootstrap/       dependency wiring (config → services → commands)
+internal/app/             domain services (alias, agent, backup, voice, etc.)
+internal/platform/        OS, shell, and process execution
+internal/storage/sqlite/  SQLite schema and data access
 internal/ui/              terminal rendering and themes
-providers/                AI provider adapters
-docs/                     documentation
+providers/                AI provider adapters (Gemini, OpenAI, Ollama)
+docs/                     user and contributor documentation
 ```
 
 ## Build And Test
 
+**Standard workflow:**
+
 ```powershell
-gofmt -w cmd internal providers
-go test ./...
-go build -o bin\neoassist.exe ./cmd/neoassist
+gofmt -w cmd internal providers   # format all Go source
+go test ./...                       # run all tests
+go build -o bin\neoassist.exe ./cmd/neoassist   # build binary
 ```
 
-Use a local cache if needed:
+**On restricted Windows (local Go cache):**
 
 ```powershell
 New-Item -ItemType Directory -Force .gocache | Out-Null
@@ -32,7 +34,9 @@ $env:GOCACHE=(Resolve-Path .gocache).Path
 go test ./...
 ```
 
-## Smoke Tests
+## Smoke Tests (Quick Verification)
+
+After building, run these to make sure everything works:
 
 ```powershell
 .\bin\neoassist.exe platform
@@ -42,7 +46,7 @@ go test ./...
 .\bin\neoassist.exe code map
 ```
 
-Use an isolated home for tests that write config or SQLite data:
+**Tip:** Use an isolated home to avoid touching your real config:
 
 ```powershell
 $env:NEOASSIST_HOME=(Join-Path (Get-Location) ".neoassist-dev-home")
@@ -51,30 +55,36 @@ $env:NEOASSIST_HOME=(Join-Path (Get-Location) ".neoassist-dev-home")
 
 ## Coding Rules
 
-- Keep Cobra handlers thin: parse args, call a service, render output.
-- Put business logic in `internal/app`.
-- Keep OS and shell differences in `internal/platform`.
-- Keep database schema and query logic in `internal/storage/sqlite`.
-- Wrap errors with context, for example `fmt.Errorf("open sqlite database: %w", err)`.
-- Run `gofmt` before tests.
+| Rule | Why |
+|---|---|
+| Keep Cobra handlers thin | Parse args, call a service, render output — no SQL or shell logic |
+| Business logic in `internal/app` | Testable without CLI or UI |
+| OS/shell differences in `internal/platform` | One place to fix cross-platform issues |
+| DB logic in `internal/storage/sqlite` | Keeps queries isolated from services |
+| Wrap errors with context | Example: `fmt.Errorf("open sqlite database: %w", err)` |
+| Run `gofmt` before tests | Consistent formatting |
 
-## Testing Rules
+## Testing Guidelines
 
-- Use Go's standard `testing` package.
-- Place tests next to the package under test with `*_test.go`.
-- Prefer service and repository tests over broad CLI tests unless command wiring is the feature.
-- Use temporary directories or isolated `NEOASSIST_HOME` values.
-- Do not rely on the user's real NeoAssist home.
+- Use Go's standard `testing` package
+- Test files go next to the package: `*_test.go`
+- Prefer service tests over CLI tests (faster, more focused)
+- Use temporary directories, not the real NeoAssist home
 
 ## SQLite Migrations
 
-Schema creation and migrations live in `internal/storage/sqlite`. Migration code must support existing user databases, not only fresh installs. When adding a column or index:
+Migration code must work for both fresh installs and existing user databases. When adding a column or index:
 
-- Create tables first.
-- Add missing columns with idempotent checks.
-- Create indexes after referenced columns exist.
-- Add regression tests using a legacy temporary database.
+1. Create tables first
+2. Add missing columns with idempotent checks
+3. Create indexes after referenced columns exist
+4. Add regression tests using a legacy temporary database
 
-## Documentation Changes
+## Documentation
 
-Update docs when changing user-facing commands, flags, config fields, provider defaults, plugin manifest shape, or agent behavior.
+Update the docs when you change:
+- CLI commands or flags
+- Config file fields
+- Provider defaults
+- Plugin manifest format
+- Agent behavior

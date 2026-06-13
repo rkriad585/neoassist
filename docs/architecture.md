@@ -1,5 +1,7 @@
 # NeoAssist Architecture
 
+**Version:** `v0.1.0`
+
 Related docs: [Installation](installation.md), [Configuration](configuration.md), [Command Reference](commands.md), [Agent Workflows](agent-workflows.md), [AI Providers](ai-providers.md), and [Development](development.md).
 
 ## Goal
@@ -152,7 +154,7 @@ This keeps command constructors simple and avoids scattered dependency creation.
 
 ## Configuration strategy
 
-NeoAssist creates `config.json` automatically on first run.
+NeoAssist creates `config.toml` automatically on first run under `~/.config/neostore/neoassist`.
 
 Stored fields:
 
@@ -169,39 +171,55 @@ Stored fields:
 
 The MVP keeps profiles lightweight in the config shape so Phase 2 can add profile switching without a format rewrite.
 
-## MVP flow examples
+## How It Works — Practical Examples
 
-### Alias execution
+When you run a command, here's what happens behind the scenes:
 
-1. CLI parses `neoassist alias run deploy`
-2. Alias service loads the alias from SQLite
-3. Platform runner executes the command in the configured shell
-4. History service records the command, shell, and exit code
-5. UI prints a styled success or failure result
+### Running an alias
 
-### Log explanation
+```powershell
+neoassist alias run deploy
+```
 
-1. CLI resolves a file path or inline text
-2. Explain service scans the input against a library of real regex signatures
+1. The CLI command (`internal/cli/alias_cmd.go`) receives your request
+2. It calls the alias service (`internal/app/alias/service.go`), which loads `deploy` from SQLite
+3. The platform layer (`internal/platform`) runs the command through your configured shell (PowerShell, Bash, etc.)
+4. The history service records the command, shell, and exit code
+5. The UI renders a styled success or failure result
+
+### Explaining an error
+
+```powershell
+neoassist explain "npm ERR! code EACCES"
+```
+
+1. The CLI reads your input (inline text or a file path)
+2. The explain service (`internal/app/explain`) checks the input against known error patterns
 3. Matched issues are ranked by severity
-4. UI prints likely causes and practical fixes
+4. The UI prints likely causes and practical fixes
 
-### Agent execution
+### Agent task execution
 
-1. CLI parses `neoassist agent run "inspect the current git repo"`
-2. Agent service creates or attaches to a persistent session
-3. Agent service records prompt and plan events before execution
-4. Every suggested step is validated against the current shell before execution
-5. Platform runner streams and captures stdout/stderr for the selected steps
-6. Agent run records are stored in SQLite, linked to the session, and mirrored into command history
-7. `neoassist agent fix` can later build repair steps from the captured failure output and append a repair event
+```powershell
+neoassist agent run "inspect the current git repo"
+```
 
-### Interactive session console
+1. The agent service creates or attaches to a persistent session
+2. A plan is generated from the goal and recorded as session events
+3. Each step is validated against the current shell
+4. The platform runner executes and captures stdout/stderr
+5. Results are stored in SQLite, linked to the session, and mirrored into command history
+6. Later, `neoassist agent fix` can build repair steps from captured failure output
 
-1. CLI parses `neoassist tui`
-2. The console loads recent sessions and tracks an active session
-3. Users can open, resume, search, fork, export, execute commands, rerun command blocks, or trigger repair plans
-4. All command execution still flows through the agent service so events, run records, and history stay consistent
+### Interactive console
+
+```powershell
+neoassist tui
+```
+
+1. The console loads recent sessions from SQLite
+2. You navigate, search, fork, or export sessions — or run new commands
+3. All execution still flows through the agent service for consistent event logging
 
 ## Phase 2 extension plan
 

@@ -1,25 +1,21 @@
 # Plugins And Voice
 
-Plugins and voice input are optional integrations. They are local-command based so NeoAssist stays lightweight.
+Plugins and voice transcription are optional — they extend NeoAssist without bloating the core.
 
-## Plugin Directory
+## Plugins
 
-Default plugin directory:
+Plugins are local executables that NeoAssist discovers and runs. Each plugin lives in its own directory with a `plugin.json` manifest.
 
-```text
-<neoassist-home>/plugins
-```
-
-Inspect it:
+### Plugin Directory
 
 ```powershell
-neoassist plugin dir
-neoassist plugin list
+neoassist plugin dir    # show the plugins directory
+neoassist plugin list   # list installed plugins
 ```
 
-## Plugin Manifest
+### Creating a Plugin
 
-Each plugin has a `plugin.json` manifest:
+Each plugin needs a `plugin.json` manifest:
 
 ```json
 {
@@ -37,65 +33,51 @@ Each plugin has a `plugin.json` manifest:
 }
 ```
 
-Valid plugin IDs use lowercase letters, numbers, dots, underscores, or hyphens. The executable can be a command on `PATH` or a file inside the plugin directory.
+**Tokens** in args/working_dir/env values:
+- `{plugin_dir}` → the installed plugin folder
+- `{plugin_id}` → the plugin ID
 
-Runtime tokens:
-
-- `{plugin_dir}` resolves to the installed plugin directory.
-- `{plugin_id}` resolves to the plugin ID.
-
-## Plugin Lifecycle
+### Plugin Lifecycle
 
 ```powershell
+# Validate a plugin before installing it
 neoassist plugin validate .\my-plugin
+
+# Install it
 neoassist plugin install .\my-plugin
+neoassist plugin install .\my-plugin --force   # replace existing
+
+# Use it
 neoassist plugin show hello.plugin
 neoassist plugin run hello.plugin -- arg1 arg2
+
+# Remove it
 neoassist plugin remove hello.plugin
 ```
 
-Use `--force` with install only when you intend to replace an existing plugin:
+### Plugin Security
 
-```powershell
-neoassist plugin install .\my-plugin --force
+Plugins run as local processes. Only install plugins from trusted sources, and review the manifest before installing.
+
+## Voice Transcription
+
+Voice support uses a local speech-to-text command (like Whisper) that you configure in `config.toml`:
+
+```toml
+[voice]
+transcriber_command = "whisper"
+transcriber_args = ["{input}", "--language", "{language}"]
+language = "en"
+timeout_seconds = 120
 ```
 
-## Plugin Security
+The transcriber must write the transcript to stdout.
 
-Plugins execute local processes. Treat them like scripts:
-
-- Install plugins only from trusted sources.
-- Read `plugin.json` before install.
-- Prefer short `timeout_seconds` values.
-- Avoid plugin manifests that run shell interpreters with opaque remote commands.
-
-## Voice Configuration
-
-Voice support runs a local transcriber command that you configure in `config.json`.
-
-Example shape:
-
-```json
-{
-  "voice": {
-    "transcriber_command": "whisper",
-    "transcriber_args": ["{input}", "--language", "{language}"],
-    "language": "en",
-    "prompt": "Transcribe this developer voice note into a concise terminal-focused request.",
-    "timeout_seconds": 120
-  }
-}
-```
-
-The transcriber should write transcript text to stdout.
-
-## Voice Commands
+### Voice Commands
 
 ```powershell
-neoassist voice status
-neoassist voice transcribe note.wav
+neoassist voice status                    # check voice setup
+neoassist voice transcribe note.wav       # transcribe a file
 neoassist voice transcribe note.wav --language en
-neoassist voice ask note.wav
+neoassist voice ask note.wav              # transcribe + ask AI about it
 ```
-
-`voice ask` transcribes the file first, then sends the transcript to the active AI provider.

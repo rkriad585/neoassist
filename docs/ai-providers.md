@@ -1,20 +1,10 @@
 # AI Providers
 
-NeoAssist supports Gemini, OpenAI, and Ollama through provider adapters in the top-level `providers/` package. The active provider comes from `config.json` and the active profile.
+NeoAssist works with **Gemini** (default), **OpenAI**, **Ollama**, and any OpenAI-compatible API.
 
-## Default Provider
+## Quick Setup
 
-Gemini is the default provider in this repository.
-
-```json
-{
-  "provider": "gemini",
-  "model": "gemini-2.5-flash",
-  "api_key_env": "NEORWC_GEMINI_KEY"
-}
-```
-
-Set the key:
+**Gemini (default):**
 
 ```powershell
 $env:NEORWC_GEMINI_KEY="your-gemini-key"
@@ -22,53 +12,53 @@ neoassist ai status
 neoassist ai ask "explain docker connection refused"
 ```
 
-## OpenAI
-
-Create or update a profile:
+**OpenAI:**
 
 ```powershell
+$env:OPENAI_API_KEY="your-openai-key"
 neoassist profile add openai --provider openai --model gpt-5.2 --api-key-env OPENAI_API_KEY
 neoassist profile use openai
-$env:OPENAI_API_KEY="your-openai-key"
 neoassist ai status
-neoassist ai ask "write a safe command plan for checking disk usage"
 ```
 
-Default OpenAI base URL in the codebase:
-
-```text
-https://api.openai.com/v1
-```
-
-## Ollama
-
-Ollama is local-first and does not require an API key by default:
+**Ollama** (local, no API key needed):
 
 ```powershell
 neoassist profile add local-ai --provider ollama --model gemma3 --base-url http://localhost:11434/api
 neoassist profile use local-ai
 neoassist ai status
-neoassist ai ask "summarize this terminal error"
 ```
 
-Make sure the Ollama service is running and the configured model is available locally.
+> Make sure the Ollama service is running and the model is downloaded.
+
+**OpenAI-compatible** (OpenRouter, etc.):
+
+```powershell
+# Interactive setup
+neoassist ai provider add-compatible --interactive
+
+# Or all at once
+neoassist ai provider add-compatible --name openrouter --base-url https://openrouter.ai/api/v1 --model openai/gpt-4o-mini --api-key-env OPENROUTER_API_KEY
+neoassist profile use openrouter
+$env:OPENROUTER_API_KEY="your-key"
+neoassist ai status
+```
 
 ## AI Commands
 
 ```powershell
-neoassist ai status
-neoassist ai providers
-neoassist ai ask "why is npm install failing with EACCES?"
-neoassist ai explain app.log
-neoassist ai suggest "deploy a Docker Compose stack"
-neoassist logs analyze app.log --ai
-neoassist agent plan "fix failing tests" --ai
-neoassist code plan "add tests for profile switching" --ai
+neoassist ai status                          # check provider health
+neoassist ai providers                       # list configured providers
+neoassist ai ask "why is npm failing?"       # ask a question
+neoassist ai explain app.log                 # explain with AI
+neoassist ai suggest "deploy Docker stack"   # get suggestions
+neoassist logs analyze app.log --ai          # analyze logs with AI
+neoassist agent plan "fix tests" --ai        # plan with AI
 ```
 
 ## Profile Overrides
 
-Profiles can override provider, model, base URL, key env, system prompt, temperature, max output tokens, and timeout:
+Customize provider settings per profile:
 
 ```powershell
 neoassist profile update default `
@@ -79,10 +69,10 @@ neoassist profile update default `
   --max-output-tokens 900
 ```
 
-## Failure Checklist
+## If Something Goes Wrong
 
-- Run `neoassist ai status` and check `API key present`.
-- Confirm the active profile with `neoassist profile show`.
-- Check provider-specific environment variables in the same terminal session.
-- For Ollama, confirm the local service URL and model name.
-- Use `neoassist doctor` for a broader environment check.
+- Run `neoassist ai status` and check `API key present`
+- Run `neoassist profile show` to confirm the active profile
+- Make sure the API key environment variable is set in your **current** terminal
+- For Ollama, check the service is running at the configured base URL
+- Run `neoassist doctor` for a complete environment check

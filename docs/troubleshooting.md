@@ -1,146 +1,114 @@
 # Troubleshooting
 
-Use `neoassist doctor` first. It checks shell, config, database, AI, plugin, voice, and local environment setup.
+**Always start with `neoassist doctor`** — it checks your shell, config, database, AI provider, plugins, and voice setup in one command.
 
-## Bootstrap Or SQLite Migration Errors
+## Database / Migration Errors
 
-Example:
+**Error:** `neoassist bootstrap error: run sqlite migration: SQL logic error`
 
-```text
-neoassist bootstrap error: run sqlite migration: SQL logic error
-```
-
-Run with an isolated home to confirm whether the issue is an existing database:
+Try an isolated home to confirm whether the problem is with your existing database:
 
 ```powershell
 $env:NEOASSIST_HOME=(Join-Path (Get-Location) ".neoassist-smoke")
 .\bin\neoassist.exe doctor
 ```
 
-If the isolated home works, export data from the old home if possible and inspect the database path in `config.json`.
+If that works, export data from your old home and inspect the database path in `config.toml`.
 
-## Command Not Found
-
-Check the binary path:
+## "NeoAssist: command not found"
 
 ```powershell
-.\bin\neoassist.exe --version
-.\bin\neoassist.exe platform
+.\bin\neoassist.exe --version   # check the binary works
+.\bin\neoassist.exe platform    # check OS info
 ```
 
-If you want `neoassist` available globally, add the `bin` directory or installed binary directory to your shell `PATH`.
+To use `neoassist` globally, add the `bin` folder to your `PATH`.
 
-## Shell Integration Does Not Load
-
-Check status:
+## Shell Integration Not Loading
 
 ```powershell
-neoassist shell status --shell powershell
-neoassist shell print --shell powershell
+neoassist shell status --shell powershell   # check current status
+neoassist shell install --shell powershell  # reinstall helpers
 ```
 
-Then reinstall and restart the terminal:
+Restart your terminal after installing. For Bash or Zsh, check that the correct profile file is sourced by your terminal.
+
+## AI Key Is Missing
 
 ```powershell
-neoassist shell install --shell powershell
+neoassist ai status       # check provider health
+neoassist profile show    # confirm active profile
 ```
 
-For Bash or Zsh, confirm the correct profile file is being loaded by your terminal.
-
-## AI Key Missing
+Set the key in your **current** terminal:
 
 ```powershell
-neoassist ai status
-neoassist profile show
+$env:NEORWC_GEMINI_KEY="your-key"    # Gemini (default)
+$env:OPENAI_API_KEY="your-key"        # OpenAI
 ```
 
-Gemini default:
-
-```powershell
-$env:NEORWC_GEMINI_KEY="your-key"
-```
-
-OpenAI:
-
-```powershell
-$env:OPENAI_API_KEY="your-key"
-```
-
-Remember that environment variables set in one terminal are not automatically available in already-open terminals.
+> Environment variables are per-terminal. Set them again in each new terminal session.
 
 ## Ollama Not Responding
 
-Check the active profile:
-
 ```powershell
-neoassist profile show
-neoassist ai status
+neoassist profile show   # check the configured base URL
+neoassist ai status      # test the connection
 ```
 
-Confirm the configured base URL points to the local Ollama API, usually:
+The default Ollama URL is `http://localhost:11434/api`. Make sure the service is running and the model is downloaded.
 
-```text
-http://localhost:11434/api
-```
+## Alias Or Snippet Runs Wrong Command
 
-Also confirm the model configured in the profile exists locally.
-
-## Alias Or Snippet Runs The Wrong Command
-
-Print the resolved command before execution:
+Preview the resolved command without executing:
 
 ```powershell
-neoassist alias run deploy --print-only -- api
+neoassist alias run deploy --print-only
 neoassist snippet run install-python --print-only
 ```
 
-If you use placeholders, check whether you need quoted placeholders such as `{1}` or raw placeholders such as `{1:raw}`.
+If using placeholders (`{1}`, `{args}`, etc.), check whether you need `{1}` (quoted) or `{1:raw}` (unquoted).
 
-## Agent Plan Has Multiple Steps
+## Agent Plan Has Too Many Steps
 
-If NeoAssist refuses to execute a multi-step plan automatically, choose a step or run all steps explicitly:
+Run one step at a time or all at once:
 
 ```powershell
 neoassist agent run "inspect repo" --step 1
 neoassist agent run "inspect repo" --all
 ```
 
-Use `--dry-run` before executing risky operations.
+Use `--dry-run` first to review the plan.
 
-## Agent Command Requires Approval
+## Agent Command Needs Approval
 
-In `safe-auto` mode, low-risk inspection commands run automatically, but medium and high risk commands ask for approval:
+In `safe-auto` mode, low-risk commands run automatically. For higher-risk commands:
 
 ```powershell
-neoassist agent inspect "gofmt -w ."
-neoassist agent run "gofmt -w ." --command --approval manual
-neoassist agent run "gofmt -w ." --command --yes
+neoassist agent inspect "gofmt -w ."                     # check risk level
+neoassist agent run "gofmt -w ." --command --approval manual  # approve manually
+neoassist agent run "gofmt -w ." --command --yes              # skip approval
 ```
 
-If a command is denied by policy, inspect `agent.deny_patterns` in `config.json` or pass a narrower command. Deny patterns still apply in `full-auto` mode.
+If a command is denied by policy, check `agent.deny_patterns` in `config.toml`.
 
 ## Patch Fails To Apply
 
-Validate first:
-
 ```powershell
-neoassist code patch check changes.patch
+neoassist code patch check changes.patch   # validate first
 ```
 
 Common causes:
-
-- The patch was generated against different file contents.
-- The patch contains paths outside the workspace.
-- The repository has uncommitted changes that conflict with the patch.
+- The patch was generated against different file contents
+- The patch references files outside the workspace
+- The repo has uncommitted changes that conflict
 
 ## Permission Errors On Windows
 
-Use a workspace-local Go cache for builds and tests:
+Use a local Go build cache:
 
 ```powershell
 New-Item -ItemType Directory -Force .gocache | Out-Null
 $env:GOCACHE=(Resolve-Path .gocache).Path
-go test ./...
+go build -o bin\neoassist.exe ./cmd/neoassist
 ```
-
-Also check antivirus or controlled folder access if the binary cannot create files in the NeoAssist home.

@@ -1,4 +1,6 @@
-# NeoAssist
+# NeoAssist ![Version](.version)
+
+**Version:** `v0.1.0` — [Installation](docs/installation.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
 
 NeoAssist is a cross-platform Go CLI assistant for developers. It helps you remember commands, explain terminal failures, manage aliases and snippets, inspect repositories, run agentic terminal workflows, and optionally use AI providers from the terminal.
 
@@ -17,97 +19,133 @@ It works on Windows, Linux, and macOS with PowerShell, CMD, Bash, Zsh, and sh-co
 
 ## Quick Start
 
-Build on Windows:
+**Step 1 — Build the binary**
 
+Windows:
 ```powershell
 go build -o bin\neoassist.exe ./cmd/neoassist
-.\bin\neoassist.exe platform
+```
+
+Linux / macOS:
+```bash
+go build -o bin/neoassist ./cmd/neoassist
+```
+
+**Step 2 — Check your environment**
+
+```powershell
+.\bin\neoassist.exe platform   # show OS, shell, architecture
+.\bin\neoassist.exe doctor     # run health checks
+```
+
+**Step 3 — Try your first command**
+
+```powershell
 .\bin\neoassist.exe help "git merge conflict"
+.\bin\neoassist.exe alias add gs "git status -sb"
+.\bin\neoassist.exe alias run gs
+```
+
+**Step 4 — Launch the interactive console**
+
+```powershell
 .\bin\neoassist.exe tui
 ```
 
-Build on Linux or macOS:
-
-```bash
-go build -o bin/neoassist ./cmd/neoassist
-./bin/neoassist platform
-./bin/neoassist help "git merge conflict"
-./bin/neoassist tui
-```
-
-Use a workspace-local Go cache on restricted Windows setups:
-
-```powershell
-New-Item -ItemType Directory -Force .gocache | Out-Null
-$env:GOCACHE=(Resolve-Path .gocache).Path
-go test ./...
-```
+> On restricted Windows:  
+> ```powershell
+> New-Item -ItemType Directory -Force .gocache | Out-Null
+> $env:GOCACHE=(Resolve-Path .gocache).Path
+> go build -o bin\neoassist.exe ./cmd/neoassist
+> ```
 
 ## Common Usage
 
+**Aliases** — save and run frequent commands:
 ```powershell
-.\bin\neoassist.exe explain logs.txt
-.\bin\neoassist.exe logs analyze app.log
 .\bin\neoassist.exe alias add deploy "docker compose up -d"
 .\bin\neoassist.exe alias run deploy
-.\bin\neoassist.exe snippet add install-python --body "python -m venv .venv"
-.\bin\neoassist.exe history search docker
-.\bin\neoassist.exe suggest "deploy docker stack"
-.\bin\neoassist.exe search docker
 ```
 
-Agentic terminal workflows:
+**Snippets** — save reusable command blocks:
+```powershell
+.\bin\neoassist.exe snippet add install-python --body "python -m venv .venv"
+.\bin\neoassist.exe snippet run install-python
+```
 
+**Explain errors** — paste error output and get fixes:
+```powershell
+.\bin\neoassist.exe explain logs.txt
+.\bin\neoassist.exe explain "npm ERR! code EACCES"
+```
+
+**Search everything** — aliases, snippets, history, help:
+```powershell
+.\bin\neoassist.exe search docker
+.\bin\neoassist.exe suggest "deploy docker stack"
+```
+
+**Agent workflows** — plan, run, and repair terminal tasks:
 ```powershell
 .\bin\neoassist.exe agent plan "check docker daemon"
-.\bin\neoassist.exe agent inspect "git reset --hard"
 .\bin\neoassist.exe agent run "git status -sb" --command
-.\bin\neoassist.exe agent run "fix failing tests" --ai --dry-run
 .\bin\neoassist.exe agent loop "fix failing tests" --ai --approval safe-auto
-.\bin\neoassist.exe agent tool-loop "fix failing tests" --ai
 .\bin\neoassist.exe agent fix
-.\bin\neoassist.exe session list
-.\bin\neoassist.exe tui
 ```
 
-Workspace code workflows:
-
+**Workspace code tools** — inspect and review repos safely:
 ```powershell
 .\bin\neoassist.exe code map
-.\bin\neoassist.exe code search startup
-.\bin\neoassist.exe code show internal/app/code/service.go --start-line 1 --lines 30
 .\bin\neoassist.exe code diff
 .\bin\neoassist.exe code review
 .\bin\neoassist.exe code patch check changes.patch
 ```
 
+**Themes** — change the look and feel:
+```powershell
+.\bin\neoassist.exe theme list
+.\bin\neoassist.exe theme set sunny_beach_day
+.\bin\neoassist.exe theme mode dark
+```
+
+**AI providers** — connect Gemini, OpenAI, or Ollama:
+```powershell
+.\bin\neoassist.exe ai provider add-compatible --interactive
+.\bin\neoassist.exe ai provider add-compatible --name openrouter --base-url https://openrouter.ai/api/v1 --model openai/gpt-4o-mini --api-key-env OPENROUTER_API_KEY
+```
+
 ## Configuration
 
-NeoAssist creates a local home directory on first run:
+NeoAssist creates its config folder automatically on first run:
 
-- Windows: `%USERPROFILE%\.neoassist`
-- Linux/macOS: `$HOME/.neoassist`
-- Override: set `NEOASSIST_HOME` to another directory.
+| OS | Config directory |
+|---|---|
+| Windows | `%USERPROFILE%\.config\neostore\neoassist` |
+| Linux / macOS | `$HOME/.config/neostore/neoassist` |
 
-Main config file:
+See your active paths:
+```powershell
+.\bin\neoassist.exe config show
+.\bin\neoassist.exe config path
+```
 
+Override the config directory (useful for testing):
+```powershell
+$env:NEOASSIST_HOME="C:\Tools\neoassist-home"
+```
+
+**AI keys** — set at least one environment variable:
+```powershell
+$env:NEORWC_GEMINI_KEY="your-gemini-key"   # default provider
+$env:OPENAI_API_KEY="your-openai-key"       # OpenAI
+```
+
+> Ollama runs locally and does not need an API key.
+
+**Generated files** (backups, exports, completions) are saved to:
 ```text
-<neoassist-home>/config.json
+~/Downloads/neostore/neoassist/
 ```
-
-Default AI provider is Gemini and the default key environment variable is:
-
-```powershell
-$env:NEORWC_GEMINI_KEY="your-key"
-```
-
-Other supported provider key examples:
-
-```powershell
-$env:OPENAI_API_KEY="your-key"
-```
-
-Ollama uses a local HTTP endpoint by default and normally does not need an API key.
 
 ## Documentation
 
