@@ -93,6 +93,17 @@ var (
 )
 ```
 
+At startup, `main()` copies these values into `internal/version` so all packages can access them. The startup banner (`internal/ui/banner`) reads from there and displays on `--version`:
+
+```
+╭───────────────────── neoassist ──────────────────────╮
+│      Author : RK Riad Khan                           │
+│      Version: v0.596.46                              │
+│      Commit : a1b2c3d4                               │
+│      GitHub : rkriad585/neoassist                    │
+╰──────────────────────────────────────────────────────╯
+```
+
 The `.version` file in the repo root is the single source of truth. Build scripts and the GitHub release workflow read it automatically.
 
 ## Release Workflow

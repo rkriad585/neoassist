@@ -9,9 +9,11 @@ import (
 
 	"neoassist/internal/bootstrap"
 	"neoassist/internal/logx"
+	"neoassist/internal/ui/banner"
+	"neoassist/internal/version"
 )
 
-func NewRootCmd(version string) (*cobra.Command, func() error, error) {
+func NewRootCmd() (*cobra.Command, func() error, error) {
 	selectedConfig := preparseFlag(os.Args[1:], "config")
 	selectedTheme := preparseFlag(os.Args[1:], "theme")
 	selectedThemeMode := preparseFlag(os.Args[1:], "theme-mode")
@@ -58,7 +60,7 @@ MVP commands:
   neoassist plugin list
   neoassist voice status
 `),
-		Version:       version,
+		Version:       version.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
@@ -93,7 +95,7 @@ MVP commands:
 		return logx.Configure(level, target)
 	}
 
-	root.SetVersionTemplate("NeoAssist {{.Version}}\n")
+	root.SetVersionTemplate(banner.String() + "\n")
 	root.SetHelpCommand(newUsageCmd(root))
 	root.AddCommand(
 		newHelpCmd(app),

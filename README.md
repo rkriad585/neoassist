@@ -6,6 +6,15 @@ NeoAssist is a cross-platform Go CLI assistant for developers. It helps you reme
 
 It works on Windows, Linux, and macOS with PowerShell, CMD, Bash, Zsh, and sh-compatible shells.
 
+```text
+╭───────────────────── neoassist ──────────────────────╮
+│      Author : RK Riad Khan                           │
+│      Version: v0.596.46                              │
+│      Commit : a1b2c3d4                               │
+│      GitHub : rkriad585/neoassist                    │
+╰──────────────────────────────────────────────────────╯
+```
+
 ## Core Features
 
 - Command help, terminal error explanation, and automatic log analysis.
