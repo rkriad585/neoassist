@@ -124,6 +124,22 @@ neoassist completion bash > neoassist.bash
 neoassist completion zsh > _neoassist
 ```
 
+## Update
+
+Update to the latest release with a single command:
+
+```powershell
+.\bin\neoassist.exe self-update
+```
+
+The updater fetches the latest version from GitHub, downloads the correct binary for your OS and architecture, and performs a safe atomic replacement. On Windows, the old binary is renamed to `.old` as a rollback safety net.
+
+Use `--proxy` if you need to route the download through a proxy:
+
+```powershell
+.\bin\neoassist.exe self-update --proxy http://proxy.example.com:8080
+```
+
 ## Uninstall
 
 ### Quick Uninstall (Recommended)

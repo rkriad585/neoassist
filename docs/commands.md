@@ -208,6 +208,9 @@ neoassist config show
 neoassist config path
 neoassist platform
 neoassist doctor
+
+# Self-update
+neoassist self-update
 ```
 
 ## Backup, Plugins, Voice, And Completion
@@ -233,5 +236,19 @@ neoassist voice transcribe note.wav
 # Shell completions
 neoassist completion powershell --output neoassist-completion.ps1
 ```
+
+## Self-Update
+
+Update neoassist to the latest release directly from the CLI.
+
+```powershell
+# Check for updates and apply
+neoassist self-update
+
+# Use a proxy for the download
+neoassist self-update --proxy http://proxy.example.com:8080
+```
+
+The command fetches the latest version from GitHub, downloads the matching binary for your OS and architecture, and performs a safe atomic replacement. On Windows, the old binary is renamed to `.old` as a rollback safety net.
 
 > Simple filenames (no directory separator) are saved to `~/Downloads/neostore/neoassist/`. Use an absolute path to save elsewhere.

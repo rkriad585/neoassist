@@ -101,6 +101,13 @@ If you built from source, use the built-in uninstall flag directly:
 
 The uninstaller removes your config directory, deletes the binary, and prints PATH cleanup instructions.
 
+**Update:**
+```powershell
+.\bin\neoassist.exe self-update
+```
+
+The updater fetches the latest version from GitHub, downloads the correct binary for your OS/architecture, and performs a safe atomic replacement (`.old` backup on Windows).
+
 The installer auto-detects your OS and CPU, downloads the right binary from GitHub Releases, and adds it to your PATH. Safe to re-run.
 
 ## Common Usage

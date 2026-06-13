@@ -59,6 +59,7 @@ MVP commands:
   neoassist ai ask "why is Docker refusing connections?"
   neoassist plugin list
   neoassist voice status
+  neoassist self-update
 `),
 		Version:       version.Version,
 		SilenceUsage:  true,
@@ -121,6 +122,7 @@ MVP commands:
 		newPluginCmd(app),
 		newVoiceCmd(app),
 		newPlatformCmd(app),
+		newSelfUpdateCmd(app),
 	)
 
 	return root, func() error { return app.Close() }, nil
