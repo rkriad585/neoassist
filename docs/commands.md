@@ -201,7 +201,9 @@ neoassist profile use local
 neoassist theme list
 neoassist theme preview
 neoassist theme set vivid_nightfall
+neoassist theme set --interactive   # or -i: choose from a picker
 neoassist theme mode dark
+neoassist config theme vivid_nightfall --mode dark   # set both at once
 
 # Config and diagnostics
 neoassist config show

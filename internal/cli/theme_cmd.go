@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
 	"neoassist/internal/app/profile"
@@ -74,11 +75,15 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 		},
 	}
 
+	var setInteractive bool
 	setCmd := &cobra.Command{
-		Use:   "set <name>",
+		Use:   "set [name]",
 		Short: "Set the active profile theme",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if setInteractive || len(args) == 0 {
+				return setThemeInteractive(app, cmd)
+			}
 			if !ui.HasTheme(args[0]) {
 				return fmt.Errorf("unknown theme %q", args[0])
 			}
@@ -90,6 +95,7 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 			return nil
 		},
 	}
+	setCmd.Flags().BoolVarP(&setInteractive, "interactive", "i", false, "Choose theme interactively")
 
 	modeCmd := &cobra.Command{
 		Use:   "mode <light|dark>",
@@ -108,4 +114,41 @@ func newThemeCmd(app *bootstrap.App) *cobra.Command {
 
 	command.AddCommand(listCmd, previewCmd, setCmd, modeCmd)
 	return command
+}
+
+func setThemeInteractive(app *bootstrap.App, cmd *cobra.Command) error {
+	themes := ui.Themes()
+	type themeOption struct {
+		name  string
+		label string
+		mode  string
+	}
+	options := make([]themeOption, 0, len(themes))
+	opts := make([]huh.Option[string], 0, len(themes))
+	for _, t := range themes {
+		options = append(options, themeOption{name: t.Name, label: t.Label, mode: t.Mode})
+		swatch := ui.Colorize("  ", t.Colors[0])
+		opts = append(opts, huh.NewOption(fmt.Sprintf("%s %s (%s)", swatch, t.Label, t.Mode), t.Name))
+	}
+
+	var selected string
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Choose a theme").
+				Description("Preview colors are shown beside each theme name.").
+				Options(opts...).
+				Value(&selected),
+		),
+	)
+	if err := form.Run(); err != nil {
+		return err
+	}
+
+	if err := app.ProfileService.Save(app.Config.ActiveProfile, profile.UpdateInput{Theme: selected}); err != nil {
+		return err
+	}
+	app.Renderer = ui.NewRendererWithMode(app.Config.ActiveTheme(), app.Config.ActiveThemeMode())
+	fmt.Fprintln(cmd.OutOrStdout(), app.Renderer.Success(fmt.Sprintf("Theme for profile %q set to %q.", app.Config.ActiveProfile, selected)))
+	return nil
 }

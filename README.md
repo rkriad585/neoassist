@@ -156,6 +156,7 @@ The installer auto-detects your OS and CPU, downloads the right binary from GitH
 ```powershell
 .\bin\neoassist.exe theme list
 .\bin\neoassist.exe theme set sunny_beach_day
+.\bin\neoassist.exe theme set --interactive   # choose from a picker
 .\bin\neoassist.exe theme mode dark
 ```
 

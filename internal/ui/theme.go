@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -191,4 +192,61 @@ func normalizeThemeName(name string) string {
 	name = strings.ReplaceAll(name, "-", "_")
 	name = strings.Join(strings.Fields(name), "_")
 	return name
+}
+
+type Role int
+
+const (
+	RolePrimary Role = iota
+	RoleSuccess
+	RoleWarning
+	RoleError
+	RoleAccent
+)
+
+func (t Theme) Hex(role Role) string {
+	idx := int(role)
+	if idx >= len(t.Colors) {
+		idx %= len(t.Colors)
+	}
+	return t.Colors[idx]
+}
+
+type RoleColors struct {
+	Primary, Success, Warning, Error, Accent string
+}
+
+func Resolve(name string) RoleColors {
+	t, ok := findTheme(name)
+	if !ok {
+		t, _ = findTheme(defaultThemeName)
+	}
+	return RoleColors{
+		Primary: t.Hex(RolePrimary),
+		Success: t.Hex(RoleSuccess),
+		Warning: t.Hex(RoleWarning),
+		Error:   t.Hex(RoleError),
+		Accent:  t.Hex(RoleAccent),
+	}
+}
+
+func parseHex(hex string) (uint8, uint8, uint8) {
+	hex = strings.TrimPrefix(hex, "#")
+	if len(hex) != 6 {
+		return 255, 255, 255
+	}
+	r, _ := strconv.ParseUint(hex[0:2], 16, 8)
+	g, _ := strconv.ParseUint(hex[2:4], 16, 8)
+	b, _ := strconv.ParseUint(hex[4:6], 16, 8)
+	return uint8(r), uint8(g), uint8(b)
+}
+
+func Colorize(text, hex string) string {
+	r, g, b := parseHex(hex)
+	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
+}
+
+func ColorizeBold(text, hex string) string {
+	r, g, b := parseHex(hex)
+	return fmt.Sprintf("\x1b[1;38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
 }

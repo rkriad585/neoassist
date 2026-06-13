@@ -129,20 +129,72 @@ $env:NEOASSIST_LOG_FILE="C:\Temp\history.log"
 NeoAssist ships with 14 built-in themes (light and dark variants):
 
 ```powershell
-.\bin\neoassist.exe theme list          # show available themes
-.\bin\neoassist.exe theme preview       # preview the active theme
-.\bin\neoassist.exe theme set vivid_nightfall   # change theme
-.\bin\neoassist.exe theme mode dark             # switch light/dark
+.\bin\neoassist.exe theme list                       # show available themes
+.\bin\neoassist.exe theme preview                    # preview the active theme
+.\bin\neoassist.exe theme set vivid_nightfall        # change theme
+.\bin\neoassist.exe theme set -i                     # choose theme interactively
+.\bin\neoassist.exe theme mode dark                  # switch light/dark
+.\bin\neoassist.exe config theme vivid_nightfall --mode dark   # set both via config
 ```
 
 **Available themes:**
 
-`dark`, `light`, `sunny_beach_day`, `olive_garden_feast`, `summer_ocean_breeze`, `refreshing_summer_fun`, `black_gold_elegance`, `vibrant_color_fiesta`, `light_steel`, `golden_twilight`, `deep_sea`, `bright_green`, `vivid_nightfall`
+| Theme | Mode | Colors |
+|---|---|---|
+| `dark` | dark | `#0f172a`, `#111827`, `#1e293b`, `#334155`, `#64748b`, `#e2e8f0` |
+| `light` | light | `#ffffff`, `#f8fafc`, `#e2e8f0`, `#cbd5e1`, `#475569`, `#0f172a` |
+| `sunny_beach_day` (default) | light | `#264653`, `#2a9d8f`, `#e9c46a`, `#f4a261`, `#e76f51` |
+| `olive_garden_feast` | light | `#606c38`, `#283618`, `#fefae0`, `#dda15e`, `#bc6c25` |
+| `summer_ocean_breeze` | light | `#e63946`, `#f1faee`, `#a8dadc`, `#457b9d`, `#1d3557` |
+| `refreshing_summer_fun` | light | `#8ecae6`, `#219ebc`, `#023047`, `#ffb703`, `#fb8500` |
+| `black_gold_elegance` | dark | `#000000`, `#14213d`, `#fca311`, `#e5e5e5`, `#ffffff` |
+| `vibrant_color_fiesta` | dark | `#ffbe0b`, `#fb5607`, `#ff006e`, `#8338ec`, `#3a86ff` |
+| `light_steel` | light | `#f8f9fa`, `#e9ecef`, `#dee2e6`, `#ced4da`, `#adb5bd`, `#6c757d`, `#495057`, `#343a40`, `#212529` |
+| `golden_twilight` | dark | `#000814`, `#001d3d`, `#003566`, `#ffc300`, `#ffd60a` |
+| `deep_sea` | dark | `#0d1b2a`, `#1b263b`, `#415a77`, `#778da9`, `#e0e1dd` |
+| `bright_green` | dark | `#004b23`, `#006400`, `#007200`, `#008000`, `#38b000`, `#70e000`, `#9ef01a`, `#ccff33` |
+| `vivid_nightfall` | dark | `#10002b`, `#240046`, `#3c096c`, `#5a189a`, `#7b2cbf`, `#9d4edd`, `#c77dff`, `#e0aaff` |
 
 Use `--theme` and `--theme-mode` flags to override for a single command:
 
 ```powershell
 .\bin\neoassist.exe --theme deep_sea --theme-mode dark doctor
+```
+
+### Theme API (for developers)
+
+Each theme exposes its colors through named roles:
+
+| Role | Index | Usage |
+|---|---|---|
+| Primary | 0 | Title backgrounds, dominant tint |
+| Success | 1 | OK status, success messages |
+| Warning | 2 | Warning messages, card borders |
+| Error | 3 | Failure messages, table borders |
+| Accent | 4 | Section headers, bullet points |
+
+Access colors in Go:
+
+```go
+import "neoassist/internal/ui"
+
+colors := ui.Resolve("vivid_nightfall")
+fmt.Println(colors.Primary)  // #10002b
+fmt.Println(colors.Success)  // #240046
+fmt.Println(colors.Accent)   // #7b2cbf
+
+// Or from a Theme value
+theme, _ := ui.Find("deep_sea")
+fmt.Println(theme.Hex(ui.RoleWarning)) // #415a77
+```
+
+Direct ANSI colorized output:
+
+```go
+import "neoassist/internal/ui"
+
+fmt.Println(ui.Colorize("bright green text", "#38b000"))
+fmt.Println(ui.ColorizeBold("bold gold text", "#ffc300"))
 ```
 
 ## Data Storage
