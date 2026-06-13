@@ -189,7 +189,7 @@ $env:OPENAI_API_KEY="your-openai-key"       # OpenAI
 ## Project Layout
 
 ```text
-cmd/neoassist/            CLI entrypoint
+cmd/neoassist/            CLI entrypoint (version vars, ldflags target)
 internal/cli/             Cobra command definitions
 internal/bootstrap/       Dependency construction
 internal/app/             Domain services
@@ -199,6 +199,33 @@ internal/ui/              Terminal rendering and themes
 providers/                Gemini, OpenAI, and Ollama adapters
 docs/                     User and contributor documentation
 ```
+
+## Build Scripts
+
+Build for all platforms (6 binaries) at once:
+
+```bash
+# Linux / macOS
+./build.sh
+```
+
+```powershell
+# Windows
+.\build.ps1
+```
+
+Binaries are saved to `bin/` with names like `neoassist-linux-amd64`. Run `go build -o bin/neoassist ./cmd/neoassist` for a single binary.
+
+## Release
+
+Tag and push to trigger the [release workflow](.github/workflows/release.yml):
+
+```bash
+git tag v0.1.0
+git push --tags
+```
+
+The workflow builds 6 binaries (Windows, Linux, macOS × amd64, arm64), generates a changelog from commit history, creates a GitHub Release with checksums, and attaches all assets automatically.
 
 ## Development
 

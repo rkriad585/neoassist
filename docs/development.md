@@ -80,6 +80,44 @@ Migration code must work for both fresh installs and existing user databases. Wh
 3. Create indexes after referenced columns exist
 4. Add regression tests using a legacy temporary database
 
+## Version & Ldflags
+
+Version variables are declared in `cmd/neoassist/main.go` and injected at build time:
+
+```go
+var (
+    Version        string  // -X main.Version=v0.596.46
+    Commit         string  // -X main.Commit=a1b2c3d4
+    PublisherName  string  // -X main.PublisherName=rkriad585
+    PublisherEmail string  // -X main.PublisherEmail=rkriad585@gmail.com
+)
+```
+
+The `.version` file in the repo root is the single source of truth. Build scripts and the GitHub release workflow read it automatically.
+
+## Release Workflow
+
+Tag and push to trigger the release:
+
+```bash
+git tag v0.1.0
+git push --tags
+```
+
+The [release workflow](../.github/workflows/release.yml) automatically:
+1. Fetches the version from `.version` (GitHub raw or local fallback)
+2. Builds 6 binaries: Windows, Linux, macOS × amd64, arm64
+3. Generates SHA-256 checksums for each binary
+4. Creates a changelog grouped by feat/fix/perf/docs
+5. Publishes a GitHub Release with all assets attached
+
+Build locally with:
+
+```bash
+./build.sh         # Linux / macOS
+.\build.ps1        # Windows
+```
+
 ## Documentation
 
 Update the docs when you change:

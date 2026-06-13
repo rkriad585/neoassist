@@ -8,7 +8,7 @@ set -euo pipefail
 BINARY_NAME="neoassist"
 PUBLISHER_NAME="rkriad585"
 PUBLISHER_EMAIL="rkriad585@gmail.com"
-LDFLAGS_PREFIX="neoassist/internal/version"
+LDFLAGS_PREFIX="main"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

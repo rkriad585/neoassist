@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $BinaryName    = "neoassist"
 $PublisherName = "rkriad585"
 $PublisherEmail = "rkriad585@gmail.com"
-$LdflagsPrefix = "neoassist/internal/version"
+$LdflagsPrefix = "main"
 
 # ── Resolve version ─────────────────────────────────────────────────────────
 $VersionFile = Join-Path $PSScriptRoot ".version"
@@ -89,7 +89,7 @@ foreach ($t in $Targets) {
     Write-Host "  [$($Built + $Failed + 1)/$Total] Building $OutName ... " -NoNewline -ForegroundColor White
 
     try {
-        go build -trimpath -ldflags "$Ldflags" -o $OutPath ./cmd/neoassist
+        go build -trimpath -ldflags "$Ldflags" -o $OutPath .\cmd\neoassist
         $size = [math]::Round((Get-Item $OutPath).Length / 1MB, 2)
         Write-Host "OK (${size} MB)" -ForegroundColor Green
         $Built++

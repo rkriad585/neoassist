@@ -15,7 +15,7 @@ Everything you need to use, configure, and extend NeoAssist.
 ## Contributor Guides
 
 - [Architecture](architecture.md): package layout, layers, data model, and extension points.
-- [Development](development.md): build, test, formatting, migrations, and change workflow.
+- [Development](development.md): build, test, formatting, migrations, versioning, and release workflow.
 
 ## Fast Path — Try It Now
 

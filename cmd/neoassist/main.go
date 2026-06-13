@@ -7,8 +7,15 @@ import (
 	"neoassist/internal/cli"
 )
 
+var (
+	Version        string
+	Commit         string
+	PublisherName  string
+	PublisherEmail string
+)
+
 func main() {
-	rootCmd, cleanup, err := cli.NewRootCmd()
+	rootCmd, cleanup, err := cli.NewRootCmd(Version)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "neoassist bootstrap error: %v\n", err)
 		os.Exit(1)
